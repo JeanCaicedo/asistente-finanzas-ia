@@ -10,7 +10,7 @@ from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from . import config, logging_util
-from .db import get_connection, init_schema, is_empty
+from .db import get_connection, init_schema, is_empty, is_seeded, mark_seeded
 from .errors import error_body
 from .repositories import categories as cat_repo
 from .routers import (
@@ -28,14 +28,17 @@ from .services import seed as seed_service
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    # Crea el esquema y siembra si la BD está vacía (FR-027).
+    # Crea el esquema y siembra solo la primera vez (FR-027): tras "Empezar de cero"
+    # la BD también está vacía, pero ahí el usuario no quiere los datos de ejemplo.
     init_schema()
     conn = get_connection()
     try:
         cat_repo.seed_system_categories(conn)
-        if is_empty(conn):
-            logging_util.event("startup.autoseed", empty=True)
-            seed_service.generate(conn)
+        if not is_seeded(conn):
+            if is_empty(conn):
+                logging_util.event("startup.autoseed", empty=True)
+                seed_service.generate(conn)
+            mark_seeded(conn)
     finally:
         conn.close()
     yield

@@ -69,6 +69,12 @@ CREATE TABLE IF NOT EXISTS goal_contribution (
     created_at   TEXT    NOT NULL
 );
 CREATE INDEX IF NOT EXISTS ix_contrib_goal ON goal_contribution (goal_id);
+
+-- Marcas internas de la app (no son datos del usuario: el reset no las borra).
+CREATE TABLE IF NOT EXISTS app_meta (
+    key   TEXT PRIMARY KEY,
+    value TEXT NOT NULL
+);
 """
 
 
@@ -105,6 +111,17 @@ def get_db() -> Iterator[sqlite3.Connection]:
         yield conn
     finally:
         conn.close()
+
+
+def is_seeded(conn: sqlite3.Connection) -> bool:
+    """True si los datos de ejemplo ya se cargaron (o se descartaron) alguna vez."""
+    return (
+        conn.execute("SELECT 1 FROM app_meta WHERE key = 'seeded'").fetchone() is not None
+    )
+
+
+def mark_seeded(conn: sqlite3.Connection) -> None:
+    conn.execute("INSERT OR IGNORE INTO app_meta (key, value) VALUES ('seeded', '1')")
 
 
 def is_empty(conn: sqlite3.Connection) -> bool:
