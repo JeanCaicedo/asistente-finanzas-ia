@@ -20,6 +20,7 @@ finanzas.db
 # Frontend build
 frontend/dist/
 frontend/node_modules/
+*.tsbuildinfo
 
 # Sistema operativo
 .DS_Store
