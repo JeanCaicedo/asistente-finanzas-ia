@@ -40,7 +40,7 @@ documento consolida decisiones y justificaciones (no quedan `NEEDS CLARIFICATION
   requisito de clave solo por entorno. Alineado con el patrón previo del proyecto (adaptador `llm`).
 - **Alternativas consideradas**:
   - Llamar al SDK directamente desde los servicios: acopla y dificulta el testeo. Rechazado.
-  - Reusar el adaptador Node `src/llm.js`: pertenece al prototipo previo; el backend ahora es Python.
+  - Reusar el adaptador Node `legacy-node/src/llm.js`: pertenece al prototipo previo; el backend ahora es Python.
 - **Modelo**: familia Gemini del tier gratis (p. ej. `gemini-2.0-flash` o el vigente en AI Studio),
   configurable por env `GEMINI_MODEL` con un valor por defecto sensato.
 
