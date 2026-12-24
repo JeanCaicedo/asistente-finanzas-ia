@@ -4,6 +4,8 @@ Se fuerza la ausencia de IA para probar el camino determinista.
 """
 from __future__ import annotations
 
+import pytest
+
 import app.services.categorize as categorize
 from app.llm import gemini
 
@@ -43,3 +45,28 @@ def test_suggest_without_ai_no_match_uncategorized(monkeypatch):
     assert result["category_name"] is None
     assert result["status"] == "uncategorized"
     assert result["source"] == "none"
+
+
+@pytest.mark.parametrize(
+    "description",
+    ["Gastos varios", "Viajando a Barranquilla", "Aguardiente", "Barbero", "Arrendatario"],
+)
+def test_keyword_inside_another_word_does_not_match(description):
+    assert categorize.fallback_by_keywords(description) is None
+
+
+@pytest.mark.parametrize(
+    "description, expected",
+    [
+        ("Cafetería central", "Comida"),
+        ("Supermercados del norte", "Comida"),
+        ("Pasajes de buses", "Transporte"),
+        ("UBER*TRIP 123", "Transporte"),
+        ("Bar La 70", "Ocio"),
+        ("Compra Mercado Libre", "Compras"),
+        ("MERCADOLIBRE pago", "Compras"),
+        ("Mercado de la semana", "Comida"),
+    ],
+)
+def test_plurals_and_whole_words(description, expected):
+    assert categorize.fallback_by_keywords(description) == expected

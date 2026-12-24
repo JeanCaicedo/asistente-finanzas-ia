@@ -6,10 +6,9 @@ se usa el fallback por keywords; si tampoco hay match confiable → "Sin categor
 """
 from __future__ import annotations
 
-import unicodedata
-
 from .. import config
 from ..llm import gemini
+from ..text import contains_word, normalize
 
 # Mapa comercio/keyword → nombre de categoría del sistema.
 _KEYWORD_MAP: dict[str, str] = {
@@ -19,6 +18,7 @@ _KEYWORD_MAP: dict[str, str] = {
     "mercado": "Comida",
     "supermercado": "Comida",
     "cafe": "Comida",
+    "cafeteria": "Comida",
     "almuerzo": "Comida",
     "pizza": "Comida",
     "comida": "Comida",
@@ -27,8 +27,10 @@ _KEYWORD_MAP: dict[str, str] = {
     "didi": "Transporte",
     "taxi": "Transporte",
     "gasolina": "Transporte",
+    "gasolinera": "Transporte",
     "combustible": "Transporte",
     "bus": "Transporte",
+    "autobus": "Transporte",
     "metro": "Transporte",
     "peaje": "Transporte",
     # Vivienda
@@ -52,6 +54,7 @@ _KEYWORD_MAP: dict[str, str] = {
     "bar": "Ocio",
     "concierto": "Ocio",
     "juego": "Ocio",
+    "videojuego": "Ocio",
     "viaje": "Ocio",
     # Salud
     "farmacia": "Salud",
@@ -63,6 +66,7 @@ _KEYWORD_MAP: dict[str, str] = {
     # Compras
     "amazon": "Compras",
     "mercadolibre": "Compras",
+    "mercado libre": "Compras",
     "ropa": "Compras",
     "tienda": "Compras",
     "falabella": "Compras",
@@ -87,20 +91,18 @@ _ALLOWED = [
 ]
 
 
-def _normalize(text: str) -> str:
-    text = text.lower().strip()
-    text = unicodedata.normalize("NFD", text)
-    return "".join(c for c in text if unicodedata.category(c) != "Mn")
-
-
 def fallback_by_keywords(description: str | None) -> str | None:
-    """Devuelve el nombre de categoría por keyword, o None si no hay match confiable."""
+    """Devuelve el nombre de categoría por keyword, o None si no hay match confiable.
+
+    Compara palabras completas: "gas" no debe acertar dentro de "gastos".
+    """
     if not description:
         return None
-    norm = _normalize(description)
-    for keyword, category in _KEYWORD_MAP.items():
-        if _normalize(keyword) in norm:
-            return category
+    norm = normalize(description)
+    # Primero las claves de varias palabras: "mercado libre" antes que "mercado".
+    for keyword in sorted(_KEYWORD_MAP, key=lambda k: -k.count(" ")):
+        if contains_word(norm, normalize(keyword)):
+            return _KEYWORD_MAP[keyword]
     return None
 
 
