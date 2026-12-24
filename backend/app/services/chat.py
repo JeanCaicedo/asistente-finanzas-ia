@@ -64,7 +64,7 @@ def _resolve(conn: sqlite3.Connection, question: str) -> dict:
     periods = question_parser.detect_periods(norm, current)
     category = _detect_category(conn, norm)
 
-    if len(periods) > 1:
+    if len(periods) > 1 or question_parser.mentions_other_month(norm):
         return {"needs_input": _ASK_PERIOD}
     period = periods[0] if periods else current
 

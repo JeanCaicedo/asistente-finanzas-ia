@@ -121,6 +121,11 @@ def test_affordability_reads_millions(december):
         "¿cuánto gasté en comida en 2025?",
         "¿cuánto gasté en comida los últimos 3 meses?",
         "¿gasté más en comida en octubre o en noviembre?",
+        "¿cuánto gasté en comida el mes antepasado?",
+        "¿cuánto gastaré en comida el próximo mes?",
+        "¿me alcanza para un gasto de 100 mil el próximo mes?",
+        "¿puedo gastar 100 mil el mes que viene?",
+        "¿puedo gastar 100 mil este mes o el mes siguiente?",
     ],
 )
 def test_unsupported_questions_say_so(december, question):
