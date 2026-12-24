@@ -305,10 +305,12 @@ y que los montos y fechas coinciden con el archivo.
   transacción por fila válida (fecha, descripción, monto).
 - **FR-024**: El sistema MUST permitir al usuario confirmar/ajustar el mapeo de columnas cuando el
   formato no sea inequívoco.
+  *Estado: la demo detecta las columnas por su nombre y las muestra antes de confirmar; el ajuste
+  manual del mapeo no está implementado. Sí se puede cambiar el tipo (ingreso/gasto) de cada fila.*
 - **FR-025**: El sistema MUST omitir y reportar las filas inválidas sin abortar la importación de las
   válidas, y MUST rechazar archivos corruptos/no soportados sin crear transacciones parciales.
 - **FR-026**: El sistema MUST advertir de posibles transacciones duplicadas antes de confirmarlas,
-  considerando duplicado a la coincidencia exacta de fecha + monto + descripción con una transacción
+  considerando duplicado a la coincidencia exacta de tipo + fecha + monto + descripción con una transacción
   existente.
 
 **Datos de ejemplo y modo demo**

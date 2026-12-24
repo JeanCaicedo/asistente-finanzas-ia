@@ -5,9 +5,24 @@ cifras ya calculadas.
 """
 from __future__ import annotations
 
-from typing import Literal, Optional
+from datetime import date as _date
+from typing import Annotated, Literal, Optional
 
-from pydantic import BaseModel, Field
+from pydantic import AfterValidator, BaseModel, Field
+
+
+def _check_iso_date(value: str) -> str:
+    try:
+        # isoformat() descarta variantes válidas para Python como "20260701".
+        if _date.fromisoformat(value).isoformat() == value:
+            return value
+    except ValueError:
+        pass
+    raise ValueError("la fecha no es válida (formato YYYY-MM-DD)")
+
+
+IsoDate = Annotated[str, AfterValidator(_check_iso_date)]
+YearMonth = Annotated[str, Field(pattern=r"^[0-9]{4}-(0[1-9]|1[0-2])$")]
 
 TxType = Literal["income", "expense"]
 CategoryKind = Literal["expense", "income", "both"]
@@ -65,7 +80,7 @@ class TransactionUpdate(BaseModel):
 # --- Presupuestos ---
 class BudgetCreate(BaseModel):
     category_id: int
-    year_month: str
+    year_month: YearMonth
     limit_minor: int = Field(gt=0)
     currency: str
 
@@ -88,7 +103,7 @@ class GoalCreate(BaseModel):
     name: str = Field(min_length=1)
     target_minor: int = Field(gt=0)
     currency: str
-    target_date: Optional[str] = None
+    target_date: Optional[IsoDate] = None
 
 
 class ContributionCreate(BaseModel):
@@ -136,6 +151,12 @@ class ProposedMapping(BaseModel):
     date: Optional[str] = None
     description: Optional[str] = None
     amount: Optional[str] = None
+    type: Optional[str] = None
+
+
+class ImportRow(TransactionCreate):
+    date: IsoDate
+    row_index: Optional[int] = None  # posición de la fila en el archivo original
 
 
 class InvalidRow(BaseModel):
@@ -151,13 +172,13 @@ class DuplicateRow(BaseModel):
 class ImportPreview(BaseModel):
     columns: list[str]
     proposed_mapping: ProposedMapping
-    valid_rows: list[TransactionCreate]
+    valid_rows: list[ImportRow]
     invalid_rows: list[InvalidRow]
     possible_duplicates: list[DuplicateRow]
 
 
 class ImportCommit(BaseModel):
-    rows: list[TransactionCreate]
+    rows: list[ImportRow]
     skip_duplicates: bool = True
 
 
