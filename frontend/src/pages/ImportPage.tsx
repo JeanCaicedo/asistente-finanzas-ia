@@ -3,7 +3,7 @@ import { api, ApiRequestError } from "../api/client";
 import { Icon } from "../components/Icon";
 import { useToast } from "../components/ui";
 import { formatMoney } from "../lib/format";
-import type { ImportPreview, ImportResult } from "../types";
+import type { ImportPreview, ImportResult, TxType } from "../types";
 
 export default function ImportPage() {
   const [preview, setPreview] = useState<ImportPreview | null>(null);
@@ -50,6 +50,12 @@ export default function ImportPage() {
     }
   }
 
+  function setRowType(position: number, type: TxType) {
+    if (!preview) return;
+    const valid_rows = preview.valid_rows.map((r, i) => (i === position ? { ...r, type } : r));
+    setPreview({ ...preview, valid_rows });
+  }
+
   const dupIndexes = new Set((preview?.possible_duplicates ?? []).map((d) => d.row_index));
 
   return (
@@ -61,8 +67,9 @@ export default function ImportPage() {
         <h2>Importar movimientos (CSV / Excel)</h2>
       </div>
       <p className="hint" style={{ marginBottom: 16 }}>
-        Sube un archivo con columnas de fecha, descripción y monto. Se propondrá un mapeo, se marcarán
-        filas inválidas y posibles duplicados. Nada se guarda hasta confirmar.
+        Sube un archivo con columnas de fecha, descripción y monto; se detectan por el nombre del
+        encabezado. Si hay montos negativos, se toman como gastos y los positivos como ingresos; si no,
+        todo entra como gasto. Puedes cambiar el tipo de cada fila antes de confirmar.
       </p>
 
       {/* Dropzone */}
@@ -84,12 +91,12 @@ export default function ImportPage() {
         <span className="card-icon" style={{ width: 44, height: 44 }}>
           <Icon name="import" size={22} />
         </span>
-        <strong>{fileName || "Selecciona o arrastra un archivo"}</strong>
-        <span className="hint">Formatos: .csv, .xlsx, .xls</span>
+        <strong>{fileName || "Selecciona un archivo"}</strong>
+        <span className="hint">Formatos: .csv, .xlsx</span>
         <input
           ref={inputRef}
           type="file"
-          accept=".csv,.xlsx,.xls"
+          accept=".csv,.xlsx"
           onChange={onFile}
           disabled={busy}
           style={{ display: "none" }}
@@ -127,11 +134,12 @@ export default function ImportPage() {
       {preview && (
         <div style={{ marginTop: 20 }}>
           <div className="tile" style={{ marginBottom: 16 }}>
-            <strong>Mapeo propuesto</strong>
+            <strong>Columnas usadas</strong>
             <div className="hint" style={{ marginTop: 6 }}>
               Fecha <code>{preview.proposed_mapping.date ?? "—"}</code> · Descripción{" "}
               <code>{preview.proposed_mapping.description ?? "—"}</code> · Monto{" "}
-              <code>{preview.proposed_mapping.amount ?? "—"}</code>
+              <code>{preview.proposed_mapping.amount ?? "—"}</code> · Tipo{" "}
+              <code>{preview.proposed_mapping.type ?? "—"}</code>
             </div>
             <div className="hint" style={{ marginTop: 4 }}>
               Columnas detectadas: {preview.columns.join(", ")}
@@ -173,6 +181,7 @@ export default function ImportPage() {
                   <th>#</th>
                   <th>Fecha</th>
                   <th>Descripción</th>
+                  <th>Tipo</th>
                   <th className="num">Monto</th>
                   <th>Estado</th>
                 </tr>
@@ -180,12 +189,22 @@ export default function ImportPage() {
               <tbody>
                 {preview.valid_rows.map((r, i) => (
                   <tr key={i}>
-                    <td className="faint">{i}</td>
+                    <td className="faint">{r.row_index}</td>
                     <td>{r.date}</td>
                     <td>{r.description || <span className="faint">—</span>}</td>
+                    <td>
+                      <select
+                        aria-label={`Tipo de la fila ${r.row_index}`}
+                        value={r.type}
+                        onChange={(e) => setRowType(i, e.target.value as TxType)}
+                      >
+                        <option value="expense">Gasto</option>
+                        <option value="income">Ingreso</option>
+                      </select>
+                    </td>
                     <td className="num">{formatMoney(r.amount_minor, r.currency)}</td>
                     <td>
-                      {dupIndexes.has(i) ? (
+                      {r.row_index != null && dupIndexes.has(r.row_index) ? (
                         <span className="badge near">Duplicado</span>
                       ) : (
                         <span className="badge ok">Nueva</span>

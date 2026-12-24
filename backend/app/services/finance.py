@@ -39,9 +39,13 @@ def validate_transaction(
 
 def _parse_date(date_str: str) -> _date:
     try:
-        return _date.fromisoformat(date_str)
+        parsed = _date.fromisoformat(date_str)
     except (ValueError, TypeError) as exc:
         raise ValueError("La fecha no es válida (formato YYYY-MM-DD).") from exc
+    # Python también acepta "20260701", que quedaría fuera de los reportes por mes.
+    if parsed.isoformat() != date_str:
+        raise ValueError("La fecha no es válida (formato YYYY-MM-DD).")
+    return parsed
 
 
 # --------------------------------------------------------------------------- #

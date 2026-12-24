@@ -8,7 +8,7 @@ from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
 from ..db import get_db
 from ..errors import error_body
 from ..repositories import transactions as tx_repo
-from ..schemas import ImportCommit, ImportPreview, ImportResult
+from ..schemas import ImportCommit, ImportPreview, ImportResult, ImportRow
 from ..services import categorize, importer
 from ..repositories import categories as cat_repo
 
@@ -28,44 +28,69 @@ async def import_preview(
         )
 
 
+def _is_skipped(conn: sqlite3.Connection, body: ImportCommit, row: ImportRow) -> bool:
+    if not body.skip_duplicates:
+        return False
+    dup_id = tx_repo.find_exact_duplicate(
+        conn,
+        type=row.type,
+        date=row.date,
+        amount_minor=row.amount_minor,
+        description=row.description,
+    )
+    return dup_id is not None
+
+
+def _insert(conn: sqlite3.Connection, row: ImportRow, suggestion: dict) -> None:
+    cat = None
+    if suggestion["category_name"]:
+        cat = cat_repo.get_by_name(conn, suggestion["category_name"])
+        # Un ingreso no puede quedar en una categoría de gasto, ni al revés.
+        if cat and cat["kind"] not in (row.type, "both"):
+            cat = None
+
+    tx_repo.create(
+        conn,
+        type=row.type,
+        amount_minor=row.amount_minor,
+        currency=row.currency,
+        date=row.date,
+        description=row.description,
+        category_id=cat["id"] if cat else None,
+        category_status=suggestion["status"] if cat else "uncategorized",
+        ai_confidence=suggestion["confidence"] if cat else None,
+        source="imported",
+    )
+
+
 @router.post("/import/commit", response_model=ImportResult)
 def import_commit(body: ImportCommit, conn: sqlite3.Connection = Depends(get_db)):
+    # Primero se categoriza (IA/fallback), como en la creación manual. Va fuera de la
+    # transacción porque la IA puede tardar y dejaría la base bloqueada.
+    suggestions: dict[str | None, dict] = {}
+    for row in body.rows:
+        if row.description not in suggestions and not _is_skipped(conn, body, row):
+            suggestions[row.description] = categorize.suggest(row.description)
+
     created = 0
     skipped: list[dict] = []
-    for idx, row in enumerate(body.rows):
-        dup_id = tx_repo.find_exact_duplicate(
-            conn,
-            date=row.date,
-            amount_minor=row.amount_minor,
-            description=row.description,
-        )
-        if dup_id is not None and body.skip_duplicates:
-            skipped.append({"row_index": idx, "reason": "Duplicado (fecha+monto+descripción)."})
-            continue
-
-        # Categorización de la fila (IA/fallback), como en la creación manual.
-        suggestion = categorize.suggest(row.description)
-        category_id = None
-        category_status = suggestion["status"]
-        ai_confidence = suggestion["confidence"]
-        if suggestion["category_name"]:
-            cat = cat_repo.get_by_name(conn, suggestion["category_name"])
-            category_id = cat["id"] if cat else None
-            if category_id is None:
-                category_status = "uncategorized"
-
-        tx_repo.create(
-            conn,
-            type=row.type,
-            amount_minor=row.amount_minor,
-            currency=row.currency,
-            date=row.date,
-            description=row.description,
-            category_id=category_id,
-            category_status=category_status,
-            ai_confidence=ai_confidence,
-            source="imported",
-        )
-        created += 1
+    # Todo o nada: si una fila falla, no queda media importación guardada.
+    conn.execute("BEGIN IMMEDIATE")
+    try:
+        for idx, row in enumerate(body.rows):
+            if _is_skipped(conn, body, row):
+                skipped.append(
+                    {
+                        "row_index": idx if row.row_index is None else row.row_index,
+                        "reason": "Duplicado (tipo+fecha+monto+descripción).",
+                    }
+                )
+                continue
+            _insert(conn, row, suggestions[row.description])
+            created += 1
+        conn.execute("COMMIT")
+    except Exception:
+        conn.execute("ROLLBACK")
+        raise
 
     return {"created_count": created, "skipped_count": len(skipped), "skipped": skipped}

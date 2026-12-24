@@ -84,3 +84,25 @@ def test_format_zero_decimal():
 
 def test_add_exact():
     assert add(10, 20, 30) == 60
+
+
+# --- Separadores ambiguos ---
+@pytest.mark.parametrize(
+    "text, expected",
+    [
+        ("45.000", 4500000),
+        ("1.234.567", 123456700),
+        ("45,50", 4550),
+        ("45,000", 4500000),
+        ("$ 1.234.567,89 COP", 123456789),
+    ],
+)
+def test_parse_colombian_formats(text, expected):
+    assert parse_to_minor(text, "COP") == expected
+
+
+@pytest.mark.parametrize("text", ["1234.567", "1.23.4", "45-000", "4,5E+07"])
+def test_ambiguous_formats_are_rejected(text):
+    # Mejor rechazar la fila que guardar un monto 1000 veces distinto.
+    with pytest.raises(MoneyError):
+        parse_to_minor(text, "COP")

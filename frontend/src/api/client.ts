@@ -9,6 +9,7 @@ import type {
   GoalProgress,
   ImportPreview,
   ImportResult,
+  ImportRow,
   MonthlyPoint,
   Transaction,
   TransactionCreate,
@@ -105,7 +106,7 @@ export const api = {
     fd.append("file", file);
     return request<ImportPreview>("/import/preview", { method: "POST", body: fd });
   },
-  importCommit: (rows: TransactionCreate[], skip_duplicates = true) =>
+  importCommit: (rows: ImportRow[], skip_duplicates = true) =>
     request<ImportResult>("/import/commit", {
       method: "POST",
       body: JSON.stringify({ rows, skip_duplicates }),

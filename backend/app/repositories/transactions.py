@@ -131,12 +131,17 @@ def delete(conn: sqlite3.Connection, tx_id: int) -> bool:
 
 
 def find_exact_duplicate(
-    conn: sqlite3.Connection, *, date: str, amount_minor: int, description: Optional[str]
+    conn: sqlite3.Connection,
+    *,
+    type: str,
+    date: str,
+    amount_minor: int,
+    description: Optional[str],
 ) -> Optional[int]:
-    """Duplicado exacto = fecha + monto + descripción (Clarificación Q4)."""
+    """Duplicado exacto = tipo + fecha + monto + descripción (Clarificación Q4)."""
     row = conn.execute(
         'SELECT id FROM "transaction" '
-        "WHERE date = ? AND amount_minor = ? AND IFNULL(description,'') = IFNULL(?, '')",
-        (date, amount_minor, description),
+        "WHERE type = ? AND date = ? AND amount_minor = ? AND IFNULL(description,'') = IFNULL(?, '')",
+        (type, date, amount_minor, description),
     ).fetchone()
     return row["id"] if row else None

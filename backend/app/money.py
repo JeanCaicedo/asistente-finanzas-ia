@@ -71,7 +71,15 @@ def parse_to_minor(value: str | int | float | Decimal, currency: str = "COP") ->
     return int(scaled)
 
 
+def _is_grouped(text: str, sep: str) -> bool:
+    """True si `sep` agrupa miles de verdad: "45.000" o "1.234.567", no "1234.567"."""
+    return re.fullmatch(rf"-?[1-9]\d{{0,2}}(?:{re.escape(sep)}\d{{3}})+", text) is not None
+
+
 def _parse_decimal_text(text: str) -> Decimal:
+    # Excel exporta "4,5E+07": ya perdió dígitos, así que no se adivina el monto.
+    if re.search(r"\d[eE][+-]?\d", text):
+        raise MoneyError("El monto está en notación científica.")
     # Quita símbolos de moneda y espacios (incluye no-break space).
     cleaned = re.sub(r"[^\d.,\-]", "", text.replace(" ", " ")).strip()
     if not cleaned or cleaned in {"-", ".", ","}:
@@ -87,28 +95,21 @@ def _parse_decimal_text(text: str) -> Decimal:
         else:
             cleaned = cleaned.replace(",", "")
     elif has_comma:
-        # Coma sola: si hay exactamente 1-2 dígitos tras la única coma la tratamos
-        # como decimal; si no, como separador de miles.
-        parts = cleaned.split(",")
-        tail = parts[-1]
-        if len(parts) == 2 and 1 <= len(tail) <= 2:
-            cleaned = cleaned.replace(",", ".")
-        else:
+        # Coma sola: separador de miles si agrupa de a tres dígitos ("45,000");
+        # si no, decimal ("45,50").
+        if _is_grouped(cleaned, ","):
             cleaned = cleaned.replace(",", "")
-    elif has_dot:
-        # Punto solo: mismo criterio. 1-2 dígitos tras un único punto = decimal;
-        # cualquier otro caso (varios puntos, o 3 dígitos) = separador de miles.
-        parts = cleaned.split(".")
-        tail = parts[-1]
-        if len(parts) == 2 and 1 <= len(tail) <= 2:
-            pass  # ya es decimal parseable
         else:
+            cleaned = cleaned.replace(",", ".")
+    elif has_dot:
+        # Punto solo: mismo criterio.
+        if _is_grouped(cleaned, "."):
             cleaned = cleaned.replace(".", "")
     # Solo dígitos: ya es parseable como Decimal.
 
     try:
         return Decimal(cleaned)
-    except InvalidOperation as exc:  # pragma: no cover - defensivo
+    except InvalidOperation as exc:  # p. ej. "45-000" o "1.23.4"
         raise MoneyError("El monto no es un número válido.") from exc
 
 

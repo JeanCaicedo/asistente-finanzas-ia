@@ -418,9 +418,10 @@ components:
             date: { type: string, nullable: true }
             description: { type: string, nullable: true }
             amount: { type: string, nullable: true }
+            type: { type: string, nullable: true }
         valid_rows:
           type: array
-          items: { $ref: "#/components/schemas/TransactionCreate" }
+          items: { $ref: "#/components/schemas/ImportRow" }
         invalid_rows:
           type: array
           items:
@@ -436,13 +437,20 @@ components:
               row_index: { type: integer }
               existing_transaction_id: { type: integer }
 
+    ImportRow:
+      allOf:
+        - $ref: "#/components/schemas/TransactionCreate"
+        - type: object
+          properties:
+            row_index: { type: integer, nullable: true, description: Posición de la fila en el archivo }
+
     ImportCommit:
       type: object
       required: [rows]
       properties:
         rows:
           type: array
-          items: { $ref: "#/components/schemas/TransactionCreate" }
+          items: { $ref: "#/components/schemas/ImportRow" }
         skip_duplicates: { type: boolean, default: true }
 
     ImportResult:

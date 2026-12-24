@@ -83,10 +83,19 @@ export interface MonthlyPoint {
   currency: string;
 }
 
+export interface ImportRow extends TransactionCreate {
+  row_index?: number | null; // posición de la fila en el archivo original
+}
+
 export interface ImportPreview {
   columns: string[];
-  proposed_mapping: { date?: string | null; description?: string | null; amount?: string | null };
-  valid_rows: TransactionCreate[];
+  proposed_mapping: {
+    date?: string | null;
+    description?: string | null;
+    amount?: string | null;
+    type?: string | null;
+  };
+  valid_rows: ImportRow[];
   invalid_rows: { row_index: number; reason: string }[];
   possible_duplicates: { row_index: number; existing_transaction_id: number }[];
 }
