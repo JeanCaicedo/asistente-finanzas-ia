@@ -110,5 +110,5 @@ e IA (`llm/gemini.py`) para cumplir precisión y testabilidad.
 
 ## Prototipo previo (Node.js)
 
-El directorio `src/` conserva el prototipo Node original (adaptador `llm.js` y
-`categorizar.js`) como referencia histórica; no se extiende. El backend activo es Python.
+La carpeta `legacy-node/` conserva el prototipo Node original (adaptador `llm.js` y
+`categorizar.js`, con su propio `package.json`) como referencia histórica; no se extiende. El backend activo es Python.
