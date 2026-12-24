@@ -48,7 +48,7 @@ carga local). No hay metas de alta concurrencia (demo de un usuario).
 usuario (P1–P4), ~9 grupos de endpoints, 5 entidades de datos.
 
 **Nota de contexto**: el repositorio contiene un prototipo previo en Node.js/ESM (Fases 1–2, incluido
-`src/llm.js`). Este plan **pivota el backend a Python/FastAPI**; el código Node se conserva como
+`legacy-node/src/llm.js`). Este plan **pivota el backend a Python/FastAPI**; el código Node se conserva como
 referencia histórica y no se extiende. El nuevo backend vive en `backend/`.
 
 ## Constitution Check
@@ -151,13 +151,13 @@ frontend/
 └── .env.example              # VITE_API_BASE_URL
 
 # Prototipo Node.js previo (referencia histórica, no se extiende)
-src/                          # llm.js, categorizar.js (Fases 1–2)
+legacy-node/src/              # llm.js, categorizar.js (Fases 1–2)
 ```
 
 **Structure Decision**: Aplicación web (Opción 2) en monorepo: `backend/` (Python/FastAPI/SQLite) y
 `frontend/` (React/Vite/TS). Se separa deliberadamente el cálculo (`services/finance.py`, puro y
 testeado) del acceso a datos (`repositories/`) y de la IA (`llm/gemini.py`), para cumplir los
-principios de precisión y testabilidad. El prototipo Node en `src/` queda fuera del alcance activo.
+principios de precisión y testabilidad. El prototipo Node en `legacy-node/src/` queda fuera del alcance activo.
 
 ## Complexity Tracking
 
