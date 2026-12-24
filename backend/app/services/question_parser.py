@@ -30,6 +30,10 @@ _NAMED_MONTH = re.compile(
 )
 _LAST_MONTH = re.compile(r"\b(?:mes\s+(?:pasado|anterior)|pasado\s+mes)\b")
 _THIS_MONTH = re.compile(r"\b(?:este\s+mes|mes\s+actual)\b")
+_OTHER_MONTH = re.compile(
+    r"\b(?:mes\s+(?:antepasado|proximo|siguiente|entrante|que\s+(?:viene|entra))"
+    r"|(?:antepasado|proximo|siguiente)\s+mes)\b"
+)
 _UNSUPPORTED_PERIOD = re.compile(
     r"\b(?:hoy|ayer|semanas?|quincenas?|meses|trimestres?|semestres?|anos?|anual|semanal|(?:19|20)\d{2})\b"
 )
@@ -57,6 +61,11 @@ def detect_periods(text: str, current_month: str) -> list[str]:
     return list(dict.fromkeys(found))
 
 
+def mentions_other_month(text: str) -> bool:
+    """True si pide un mes relativo que no se calcula ("el mes antepasado", "el próximo mes")."""
+    return _OTHER_MONTH.search(text) is not None
+
+
 def mentions_unsupported_period(text: str) -> bool:
     """True si pide una semana, un año o varios meses: el chat solo calcula por mes."""
     return _UNSUPPORTED_PERIOD.search(_NAMED_MONTH.sub(" ", _ISO_PERIOD.sub(" ", text))) is not None
@@ -71,7 +80,9 @@ _AMOUNT = re.compile(
     r"(?P<sign>(?:\$|cop\b)\s*)?"
     rf"(?P<number>{_NUMBER}|(?:un|medio)(?=\s+millon\b))"
     r"(?:\s*(?P<unit>mil\s+millones|millones|millon|mil|k)\b"
-    rf"(?:\s+y\s+(?P<half>medio)\b|\s+(?:y\s+|con\s+)?(?P<extra>{_NUMBER})\s*mil\b)?)?"
+    # Solo "un millón y 200 mil" es un monto: "100 mil y 200 mil" son dos.
+    rf"(?:\s+y\s+(?P<half>medio)\b"
+    rf"|(?:(?<=millon)|(?<=millones))\s+(?:y\s+|con\s+)?(?P<extra>{_NUMBER})\s*mil\b)?)?"
     rf"(?:\s*(?:de\s+)?(?P<currency>pesos?|{re.escape(config.DEFAULT_CURRENCY.lower())})\b)?"
 )
 _UNITS = {
@@ -126,7 +137,17 @@ _LOOSE_UNIT = re.compile(r"\b(?:mil|millon|millones)\b")
 # Cifra que sigue tras la unidad: "un millón doscientos", "3 millones 200".
 _CONTINUES = re.compile(r"\s+(?:y\s+|con\s+)?(?:\d|\w*cient[oa]s\b|quinient[oa]s\b|cien\b|pico\b)")
 # Varias unidades de algo: "2 entradas de 80 mil" no dice si 80 mil es el total.
-_SEVERAL = re.compile(r"\b(?:[2-9]|[1-9]\d)\s+[a-z]+\s+(?:de|a|por)\s+$")
+_QUANTITY_WORD = (
+    r"dos|tres|cuatro|cinco|seis|siete|ocho|nueve|diez|once|doce|trece|catorce|quince"
+    r"|dieci\w+|veinte|veinti\w+|treinta|cuarenta|cincuenta|sesenta|setenta|ochenta|noventa|cien"
+)
+_SEVERAL = re.compile(
+    rf"\b(?:(?:[2-9]|[1-9]\d)\s+[a-z]+|(?:{_QUANTITY_WORD})(?:\s+[a-z]+){{1,3}})"
+    r"\s+(?:de|a|por)\s+$"
+)
+_PER_UNIT = re.compile(r"\bcada\s+un[oa]\b|\bc/u\b")
+# Rango con la unidad solo al final: "entre 100 y 200 mil", "de 1 a 2 millones".
+_RANGE = re.compile(rf"\b(?:entre\s+\$?{_NUMBER}\s+y|de\s+\$?{_NUMBER}\s+a)\s+$")
 # Un número pequeño sin símbolo solo es monto en "gasto de 500" o "gastar 500".
 _BEFORE_SMALL = re.compile(r"\b(?:de|por|gastar|gastarme|cuesta|vale)\s+$")
 _AFTER_SMALL = re.compile(r"\s*(?:$|[?!.,;)]|(?:en|este|hoy)\b)")
@@ -136,6 +157,8 @@ def detect_amount(text: str) -> Optional[int]:
     """Monto del gasto por el que se pregunta, en unidades menores. None si hay duda."""
     if config.DEFAULT_CURRENCY == "COP" and _FOREIGN_CURRENCY.search(text):
         return None
+    if _PER_UNIT.search(text):
+        return None
     amounts, rest = find_amounts(text)
     if _LOOSE_UNIT.search(rest):
         return None
@@ -143,7 +166,7 @@ def detect_amount(text: str) -> Optional[int]:
     candidates = [a for a in amounts if a.is_money]
     if any(a.has_unit and _CONTINUES.match(text, a.end) for a in candidates):
         return None
-    if any(_SEVERAL.search(text[: a.start]) for a in candidates):
+    if any(_SEVERAL.search(text[: a.start]) or _RANGE.search(text[: a.start]) for a in candidates):
         return None
     if not candidates:
         candidates = [
