@@ -5,7 +5,7 @@ import sqlite3
 
 from fastapi import APIRouter, Depends
 
-from ..db import get_db
+from ..db import get_db, mark_seeded
 from ..repositories import categories as cat_repo
 from ..services import seed as seed_service
 
@@ -21,6 +21,8 @@ def _reset(conn: sqlite3.Connection) -> None:
     conn.execute("DELETE FROM category WHERE is_system = 0")
     # Re-sembrar categorías del sistema por si faltara alguna.
     cat_repo.seed_system_categories(conn)
+    # Que el próximo arranque no vuelva a cargar los datos de ejemplo.
+    mark_seeded(conn)
 
 
 @router.post("/admin/reset")

@@ -29,6 +29,9 @@ AI_CONFIDENCE_THRESHOLD: float = float(_get("AI_CONFIDENCE_THRESHOLD", "0.6") or
 # --- Dinero / moneda ---
 DEFAULT_CURRENCY: str = _get("DEFAULT_CURRENCY", "COP").strip() or "COP"
 
+# --- Zona horaria del usuario (define qué día es "hoy" y cuál es el mes actual) ---
+TIMEZONE: str = _get("TIMEZONE", "America/Bogota").strip() or "America/Bogota"
+
 # --- Persistencia ---
 _db_env = _get("DB_PATH").strip()
 DB_PATH: Path = Path(_db_env) if _db_env else (_BACKEND_DIR / "data" / "finanzas.db")

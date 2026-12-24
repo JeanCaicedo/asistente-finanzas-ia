@@ -1,7 +1,10 @@
-"""Utilidades de fecha/hora. Timestamps en UTC ISO-8601."""
+"""Utilidades de fecha/hora. Timestamps en UTC; "hoy", en la zona del usuario."""
 from __future__ import annotations
 
 from datetime import datetime, timezone
+from zoneinfo import ZoneInfo
+
+from . import config
 
 
 def utcnow_iso() -> str:
@@ -9,7 +12,8 @@ def utcnow_iso() -> str:
 
 
 def today_iso() -> str:
-    return datetime.now(timezone.utc).strftime("%Y-%m-%d")
+    # En UTC el mes cambiaría a las 7 p. m. del último día en Colombia.
+    return datetime.now(ZoneInfo(config.TIMEZONE)).strftime("%Y-%m-%d")
 
 
 def year_month(date_iso: str) -> str:
