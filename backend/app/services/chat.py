@@ -2,82 +2,86 @@
 
 Pipeline: (1) detectar intención y periodo, (2) CALCULAR cifras con finance.py,
 (3) construir contexto mínimo + citations, (4) pedir a Gemini SOLO que redacte.
-Las cifras del texto provienen del cálculo, nunca del modelo. Sin IA → degradado.
+Las cifras del texto provienen del cálculo: si la redacción trae otro monto, se
+descarta y se responde con el texto calculado. Sin IA → degradado.
 """
 from __future__ import annotations
 
 import re
 import sqlite3
-import unicodedata
 from typing import Optional
 
-from .. import config
+from .. import config, logging_util
 from ..clock import today_iso
 from ..llm import gemini
-from ..money import MoneyError, format_minor, parse_to_minor
+from ..money import format_minor
 from ..repositories import budgets as bud_repo
 from ..repositories import categories as cat_repo
-from . import finance
+from ..text import contains_word, normalize
+from . import finance, question_parser
 
 
-def _normalize(text: str) -> str:
-    text = text.lower().strip()
-    text = unicodedata.normalize("NFD", text)
-    return "".join(c for c in text if unicodedata.category(c) != "Mn")
+_AFFORDABILITY = re.compile(
+    r"\bpuedo (?:permitirme|gastar\w*|comprar\w*)|\bme alcanza\b|\balcanza para\b"
+)
+_TOTALS = re.compile(
+    r"\b(?:neto|balance|resumen|queda|gast\w*|egres\w*|ingres\w*|gan[aeo]\w*|ahorr\w*)\b"
+)
+_NET = re.compile(
+    r"\b(?:neto|cuanto me queda|balance|ahorre|cuanto gane|cuanto ingrese)\b"
+)
+
+_ASK_AMOUNT = (
+    "¿De qué monto sería el gasto que quieres evaluar? Repite la pregunta con la "
+    'cifra total, por ejemplo: "¿puedo permitirme un gasto de $500.000?".'
+)
+_ASK_PERIOD = (
+    "Solo puedo calcular un mes a la vez. Indica cuál, por ejemplo: "
+    '"este mes", "el mes pasado" o "noviembre de 2025".'
+)
+_ASK_INTENT = (
+    "No entendí la pregunta. Puedo decirte cuánto gastaste en una categoría, tus "
+    "ingresos, gastos y neto de un mes, o si te alcanza para un gasto."
+)
 
 
 def _current_month() -> str:
     return today_iso()[:7]
 
 
-def _detect_period(question: str) -> str:
-    m = re.search(r"(20\d{2})[-/](0[1-9]|1[0-2])", question)
-    if m:
-        return f"{m.group(1)}-{m.group(2)}"
-    return _current_month()
+def _detect_category(conn: sqlite3.Connection, norm: str) -> Optional[dict]:
+    matches = [
+        cat for cat in cat_repo.list_all(conn) if contains_word(norm, normalize(cat["name"]))
+    ]
+    # Gana el nombre más largo: "Comida rápida" antes que "Comida".
+    return max(matches, key=lambda cat: len(cat["name"]), default=None)
 
 
-def _detect_category(conn: sqlite3.Connection, question: str) -> Optional[dict]:
-    norm = _normalize(question)
-    best = None
-    for cat in cat_repo.list_all(conn):
-        if _normalize(cat["name"]) in norm:
-            best = cat
-            break
-    return best
+def _resolve(conn: sqlite3.Connection, question: str) -> dict:
+    """Detecta intención y periodo y calcula. Si falta algo, devuelve `needs_input`."""
+    norm = normalize(question)
+    current = _current_month()
+    periods = question_parser.detect_periods(norm, current)
+    category = _detect_category(conn, norm)
 
+    if len(periods) > 1:
+        return {"needs_input": _ASK_PERIOD}
+    period = periods[0] if periods else current
 
-def _detect_amount(question: str) -> Optional[int]:
-    # Busca un número (con separadores) en la pregunta.
-    m = re.search(r"(\d[\d.,]*\d|\d)", question)
-    if not m:
-        return None
-    try:
-        return parse_to_minor(m.group(1), config.DEFAULT_CURRENCY)
-    except MoneyError:
-        return None
+    if _AFFORDABILITY.search(norm):
+        return _resolve_affordability(conn, norm, period, category)
+    if category is None and not _TOTALS.search(norm):
+        return {"needs_input": _ASK_INTENT}
+    if not periods and question_parser.mentions_unsupported_period(norm):
+        return {"needs_input": _ASK_PERIOD}
+    if category is None or category["kind"] == "income" or _NET.search(norm):
+        return _resolve_net(conn, period)
+    return _resolve_category_spend(conn, period, category)
 
 
 def answer(conn: sqlite3.Connection, question: str) -> dict:
     """Resuelve la pregunta de forma determinista y (si hay IA) la redacta."""
-    period = _detect_period(question)
-    category = _detect_category(conn, question)
-    norm = _normalize(question)
-
-    is_affordability = any(
-        kw in norm
-        for kw in ["puedo permitirme", "me alcanza", "puedo gastar", "puedo comprar", "alcanza para"]
-    )
-    is_net = any(
-        kw in norm for kw in ["neto", "cuanto me queda", "balance", "ahorre", "cuanto gane", "cuanto ingrese"]
-    )
-
-    if is_affordability:
-        payload = _resolve_affordability(conn, question, period, category)
-    elif is_net or category is None:
-        payload = _resolve_net(conn, period)
-    else:
-        payload = _resolve_category_spend(conn, period, category)
+    payload = _resolve(conn, question)
 
     # needs_input corta el pipeline: no se llama a la IA.
     if payload.get("needs_input"):
@@ -151,10 +155,10 @@ def _resolve_net(conn, period) -> dict:
     }
 
 
-def _resolve_affordability(conn, question, period, category) -> dict:
-    amount = _detect_amount(question)
+def _resolve_affordability(conn, norm, period, category) -> dict:
+    amount = question_parser.detect_amount(norm)
     if amount is None:
-        return {"needs_input": "¿De qué monto sería el gasto que quieres evaluar?"}
+        return {"needs_input": _ASK_AMOUNT}
 
     totals = finance.monthly_totals(conn, period)
     net = totals["net_minor"]
@@ -210,5 +214,9 @@ def _draft(question: str, facts_text: str) -> Optional[str]:
     prompt = f"Pregunta del usuario: {question}\nCifras ya calculadas: {facts_text}"
     res = gemini.redactar_texto(system=system, prompt=prompt, max_tokens=250)
     if not res.ok or not isinstance(res.datos, str):
+        return None
+    # La IA solo redacta: si escribe un monto que no se calculó, se descarta su texto.
+    if not question_parser.amounts_match(normalize(res.datos), normalize(facts_text)):
+        logging_util.error("chat.draft", "amount_mismatch")
         return None
     return res.datos
