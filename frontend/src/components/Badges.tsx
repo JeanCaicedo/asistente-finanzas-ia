@@ -24,8 +24,8 @@ export function CategoryNote({ tx }: { tx: Transaction }) {
   return (
     <span className="category-note">
       {tx.ai_confidence == null
-        ? "Sugerida por palabra clave"
-        : `Sugerida por IA, ${Math.round(tx.ai_confidence * 100)}\u00a0% de confianza`}
+        ? "Categoría sugerida por palabra clave"
+        : `Categoría sugerida por IA, ${Math.round(tx.ai_confidence * 100)}\u00a0% de confianza`}
     </span>
   );
 }

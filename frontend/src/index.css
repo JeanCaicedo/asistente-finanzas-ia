@@ -344,6 +344,11 @@ select:focus-visible {
 .track-pct {
   font-variant-numeric: tabular-nums;
 }
+.money,
+.num,
+.date {
+  letter-spacing: -0.015em; /* las cifras tabulares de Commissioner quedan sueltas */
+}
 .money {
   white-space: nowrap;
 }
@@ -380,6 +385,7 @@ select:focus-visible {
 }
 .statement .money {
   font-variant-numeric: normal;
+  letter-spacing: inherit;
 }
 .statement .income {
   color: var(--accent);
@@ -1180,6 +1186,12 @@ button:disabled {
 
 /* ================================= Estados =============================== */
 
+/* Si la respuesta tarda, lo que sigue a la vista es de la consulta anterior */
+[aria-busy="true"] :is(.ledger, .tracks, .empty-state, .count) {
+  opacity: 0.45;
+  transition: opacity 0.15s 0.25s;
+}
+
 .error-msg {
   display: flex;
   gap: 8px;
@@ -1330,6 +1342,10 @@ button:disabled {
   .split-extra {
     grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
   }
+  .toolbar .count {
+    flex-basis: 100%;
+    margin-left: 0;
+  }
   .page-chat .split-main {
     order: -1;
   }
@@ -1476,8 +1492,7 @@ button:disabled {
     width: 100%;
   }
 
-  .month-picker,
-  .toolbar .count {
+  .month-picker {
     flex-basis: 100%;
   }
   .toolbar .month-picker {
@@ -1542,6 +1557,24 @@ button:disabled {
   }
   .import-table td.row-n {
     display: none;
+  }
+  .import-table td.cat {
+    grid-column-end: span 3;
+  }
+  .import-table td.desc {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 2px 10px;
+  }
+  .import-table .badge {
+    margin-left: 0;
+  }
+  .sample {
+    font-size: 14px;
+  }
+  .sample :is(th, td):last-child {
+    padding-right: 0;
   }
   select.quiet {
     margin-left: 0;
