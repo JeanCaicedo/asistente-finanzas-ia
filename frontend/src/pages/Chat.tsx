@@ -1,13 +1,14 @@
 import { useEffect, useRef, useState } from "react";
 import { api } from "../api/client";
 import { Icon } from "../components/Icon";
-import { errorText, Money } from "../components/ui";
+import { errorText, FormError, Money } from "../components/ui";
 import { humanizeAnswer } from "../lib/format";
 import type { ChatAnswer } from "../types";
 
 interface Msg {
-  role: "user" | "bot";
-  text: string;
+  role: "user" | "bot" | "error";
+  text: string; // en un error, la pregunta que quedó sin respuesta
+  error?: string;
   answer?: ChatAnswer;
 }
 
@@ -38,10 +39,17 @@ export default function Chat({ aiAvailable }: { aiAvailable: boolean }) {
       const answer = await api.chat(question);
       setMessages((m) => [...m, { role: "bot", text: humanizeAnswer(answer.answer), answer }]);
     } catch (err) {
-      setMessages((m) => [...m, { role: "bot", text: errorText(err, "No se pudo responder.") }]);
+      const error = errorText(err, "No se pudo responder.");
+      setMessages((m) => [...m, { role: "error", text: question, error }]);
     } finally {
       setBusy(false);
     }
+  }
+
+  // Vuelve a enviar la pregunta de un intento fallido, sin repetirla en la conversación.
+  function retry(index: number) {
+    setMessages((m) => m.filter((_, i) => i !== index && i !== index - 1));
+    send(messages[index].text);
   }
 
   const suggestions = (
@@ -67,7 +75,9 @@ export default function Chat({ aiAvailable }: { aiAvailable: boolean }) {
             ? "Las cifras se calculan con tus movimientos. La IA solo redacta la respuesta; si escribe un monto distinto, se muestra el texto calculado."
             : "Las cifras se calculan con tus movimientos y se muestran tal cual. No hay una IA conectada que redacte las respuestas."}
         </p>
-        <p className="hint">Entiende un mes a la vez y montos como «5 millones» o «50 mil».</p>
+        <p className="hint">
+          {"Entiende un mes a la vez y montos como «5\u00a0millones» o «50\u00a0mil»."}
+        </p>
       </section>
 
       <section className="split-main panel chat" aria-label="Conversación">
@@ -88,6 +98,13 @@ export default function Chat({ aiAvailable }: { aiAvailable: boolean }) {
               <p key={i} className="question">
                 {m.text}
               </p>
+            ) : m.role === "error" ? (
+              <div key={i} className="answer">
+                <FormError>{m.error!}</FormError>
+                <button className="link-btn" onClick={() => retry(i)} disabled={busy}>
+                  Volver a preguntar
+                </button>
+              </div>
             ) : (
               <Answer key={i} msg={m} />
             ),
