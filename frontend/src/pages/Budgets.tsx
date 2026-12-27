@@ -33,6 +33,7 @@ export default function Budgets() {
   const [categories, setCategories] = useState<Category[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState("");
+  const [saving, setSaving] = useState(false);
   const [bError, setBError] = useState("");
   const [gError, setGError] = useState("");
   const [bForm, setBForm] = useState({ category_id: "", limit: "" });
@@ -44,6 +45,7 @@ export default function Budgets() {
 
   async function load() {
     const id = ++lastLoad.current;
+    setLoading(true);
     setLoadError("");
     try {
       const [b, g, c] = await Promise.all([
@@ -77,6 +79,7 @@ export default function Budgets() {
       setBError("Elige una categoría y un límite mayor que cero.");
       return;
     }
+    setSaving(true);
     try {
       await api.createBudget({
         category_id: Number(bForm.category_id),
@@ -89,6 +92,8 @@ export default function Budgets() {
       await load();
     } catch (err) {
       setBError(errorText(err, "No se pudo definir el límite."));
+    } finally {
+      setSaving(false);
     }
   }
 
@@ -100,6 +105,7 @@ export default function Budgets() {
       setGError("Escribe un nombre y un monto mayor que cero.");
       return;
     }
+    setSaving(true);
     try {
       await api.createGoal({
         name: gForm.name,
@@ -112,6 +118,8 @@ export default function Budgets() {
       await load();
     } catch (err) {
       setGError(errorText(err, "No se pudo crear la meta."));
+    } finally {
+      setSaving(false);
     }
   }
 
@@ -156,6 +164,7 @@ export default function Budgets() {
 
   if (loadError) return <LoadError message={loadError} onRetry={load} />;
 
+  const firstLoad = loading && categories.length === 0;
   const expenseCats = categories.filter((c) => c.kind === "expense" || c.kind === "both");
   const placeholder = (
     <div className="skeleton-rows">
@@ -192,7 +201,7 @@ export default function Budgets() {
               />
             </Field>
             <FormError>{bError}</FormError>
-            <button className="btn primary" type="submit">
+            <button className="btn primary" type="submit" disabled={saving}>
               Definir límite
             </button>
           </form>
@@ -203,7 +212,7 @@ export default function Budgets() {
             <h2>Presupuestos del mes</h2>
             <MonthPicker value={ym} onChange={setYm} />
           </div>
-          {loading ? (
+          {firstLoad ? (
             placeholder
           ) : budgets.length === 0 ? (
             <EmptyState
@@ -222,7 +231,7 @@ export default function Budgets() {
                     <strong>
                       <Money minor={b.spent_minor} currency={b.currency} />
                     </strong>{" "}
-                    de <Money minor={b.limit_minor} currency={b.currency} />
+                    de{"\u00a0"}<Money minor={b.limit_minor} currency={b.currency} />
                     {b.status === "exceeded" && (
                       <span className="negative">
                         , <Money minor={b.over_by_minor} currency={b.currency} /> de más
@@ -269,7 +278,7 @@ export default function Budgets() {
               />
             </Field>
             <FormError>{gError}</FormError>
-            <button className="btn primary" type="submit">
+            <button className="btn primary" type="submit" disabled={saving}>
               Crear meta
             </button>
           </form>
@@ -279,7 +288,7 @@ export default function Budgets() {
           <div className="toolbar">
             <h2>Metas de ahorro</h2>
           </div>
-          {loading ? (
+          {firstLoad ? (
             placeholder
           ) : goals.length === 0 ? (
             <EmptyState
@@ -301,7 +310,7 @@ export default function Budgets() {
                     <strong>
                       <Money minor={g.saved_minor} currency={g.currency} />
                     </strong>{" "}
-                    de <Money minor={g.target_minor} currency={g.currency} />
+                    de{"\u00a0"}<Money minor={g.target_minor} currency={g.currency} />
                   </p>
                   <button
                     className="btn small"

@@ -50,6 +50,7 @@ export default function Transactions() {
 
   async function load() {
     const id = ++lastLoad.current;
+    setLoading(true);
     setLoadError("");
     try {
       const [t, c] = await Promise.all([
@@ -93,6 +94,10 @@ export default function Transactions() {
     const amount_minor = toMinor(form.amount);
     if (amount_minor == null) {
       setError("El monto debe ser un número mayor que cero.");
+      return;
+    }
+    if (!form.date) {
+      setError("Elige la fecha del movimiento.");
       return;
     }
     setSaving(true);
@@ -146,6 +151,7 @@ export default function Transactions() {
     if (ok) await act(api.reseed, "Datos de ejemplo recargados.");
   }
 
+  const firstLoad = loading && categories.length === 0;
   const cents = txs.some((t) => hasCents(t.amount_minor, t.currency));
 
   return (
@@ -225,7 +231,7 @@ export default function Transactions() {
             <CategoryOptions categories={categories} />
           </select>
           <span className="count" role="status">
-            {!loading &&
+            {!firstLoad &&
               !loadError &&
               `${txs.length} ${txs.length === 1 ? "movimiento" : "movimientos"}`}
           </span>
@@ -233,7 +239,7 @@ export default function Transactions() {
 
         {loadError ? (
           <LoadError message={loadError} onRetry={load} />
-        ) : loading ? (
+        ) : firstLoad ? (
           <div className="skeleton-rows">
             {Array.from({ length: 8 }, (_, i) => (
               <Skeleton key={i} height={36} />

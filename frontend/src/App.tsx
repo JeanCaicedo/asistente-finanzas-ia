@@ -43,12 +43,13 @@ export default function App() {
   const [tab, setTab] = useState<Tab>("dashboard");
   const [aiMode, setAiMode] = useState<AiMode>("checking");
 
+  // Se consulta en cada sección: así el aviso se corrige solo si el servidor cae o vuelve.
   useEffect(() => {
     api
       .health()
       .then((h) => setAiMode(h.ai_available ? "on" : "off"))
       .catch(() => setAiMode("offline"));
-  }, []);
+  }, [tab]);
 
   const active = TABS.find((t) => t.id === tab)!;
 
