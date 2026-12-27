@@ -1,5 +1,5 @@
-// Primitivas de UI compartidas: tema (claro/oscuro), toasts y diálogos
-// (confirmación / prompt) que reemplazan a los nativos alert/confirm/prompt.
+// Primitivas de UI compartidas: tema (claro/oscuro), avisos, diálogos (confirmación y monto)
+// y las piezas pequeñas que repiten todas las páginas.
 
 import {
   createContext,
@@ -10,6 +10,8 @@ import {
   useRef,
   useState,
 } from "react";
+import { currentYearMonth, formatMoney, formatMonth, hasCents, shiftMonth } from "../lib/format";
+import { ApiRequestError } from "../api/client";
 import { Icon, type IconName } from "./Icon";
 
 /* ---------------------------------- Tema ---------------------------------- */
@@ -45,7 +47,6 @@ interface ConfirmOptions {
   title: string;
   message?: string;
   confirmLabel?: string;
-  cancelLabel?: string;
   danger?: boolean;
 }
 interface PromptOptions {
@@ -54,7 +55,6 @@ interface PromptOptions {
   label?: string;
   placeholder?: string;
   confirmLabel?: string;
-  defaultValue?: string;
 }
 interface DialogCtx {
   confirm: (opts: ConfirmOptions) => Promise<boolean>;
@@ -80,7 +80,7 @@ export function UiProvider({ children }: { children: React.ReactNode }) {
   const [dialog, setDialog] = useState<DialogState>(null);
   const [promptValue, setPromptValue] = useState("");
   const nextId = useRef(1);
-  const inputRef = useRef<HTMLInputElement>(null);
+  const dialogRef = useRef<HTMLDialogElement>(null);
 
   useEffect(() => {
     document.documentElement.setAttribute("data-theme", theme);
@@ -107,7 +107,7 @@ export function UiProvider({ children }: { children: React.ReactNode }) {
   const prompt = useCallback(
     (opts: PromptOptions) =>
       new Promise<string | null>((resolve) => {
-        setPromptValue(opts.defaultValue ?? "");
+        setPromptValue("");
         setDialog({ kind: "prompt", opts, resolve });
       }),
     [],
@@ -118,21 +118,18 @@ export function UiProvider({ children }: { children: React.ReactNode }) {
       if (!dialog) return;
       if (dialog.kind === "confirm") dialog.resolve(result as boolean);
       else dialog.resolve(result as string | null);
+      dialogRef.current?.close();
       setDialog(null);
     },
     [dialog],
   );
 
-  // Enfocar el input del prompt y cerrar con Escape.
+  const dismiss = () => closeDialog(dialog?.kind === "confirm" ? false : null);
+
+  // El <dialog> nativo ya retiene el foco y lo devuelve al cerrar.
   useEffect(() => {
-    if (dialog?.kind === "prompt") setTimeout(() => inputRef.current?.focus(), 30);
-    if (!dialog) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") closeDialog(dialog.kind === "confirm" ? false : null);
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [dialog, closeDialog]);
+    if (dialog) dialogRef.current?.showModal();
+  }, [dialog]);
 
   const dialogApi = useMemo(() => ({ confirm, prompt }), [confirm, prompt]);
   const themeApi = useMemo(() => ({ theme, toggle }), [theme, toggle]);
@@ -159,57 +156,51 @@ export function UiProvider({ children }: { children: React.ReactNode }) {
             ))}
           </div>
 
-          {/* Diálogo modal */}
           {dialog && (
-            <div
-              className="modal-overlay"
+            <dialog
+              ref={dialogRef}
+              className="modal"
+              aria-labelledby="dialog-title"
+              onCancel={(e) => {
+                e.preventDefault();
+                dismiss();
+              }}
               onMouseDown={(e) => {
-                if (e.target === e.currentTarget)
-                  closeDialog(dialog.kind === "confirm" ? false : null);
+                if (e.target === e.currentTarget) dismiss();
               }}
             >
-              <div className="modal" role="dialog" aria-modal="true">
-                <h3 className="modal-title">{dialog.opts.title}</h3>
-                {dialog.opts.message && <p className="modal-message">{dialog.opts.message}</p>}
-
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  closeDialog(dialog.kind === "confirm" ? true : promptValue);
+                }}
+              >
+                <h2 id="dialog-title">{dialog.opts.title}</h2>
+                {dialog.opts.message && <p>{dialog.opts.message}</p>}
                 {dialog.kind === "prompt" && (
-                  <div className="field" style={{ marginTop: 4 }}>
-                    {dialog.opts.label && <label>{dialog.opts.label}</label>}
-                    <input
-                      ref={inputRef}
+                  <Field label={dialog.opts.label ?? dialog.opts.title}>
+                    <MoneyInput
                       value={promptValue}
                       placeholder={dialog.opts.placeholder}
-                      onChange={(e) => setPromptValue(e.target.value)}
-                      onKeyDown={(e) => {
-                        if (e.key === "Enter") closeDialog(promptValue);
-                      }}
+                      onChange={setPromptValue}
                     />
-                  </div>
+                  </Field>
                 )}
-
                 <div className="modal-actions">
-                  <button
-                    className="btn ghost"
-                    onClick={() => closeDialog(dialog.kind === "confirm" ? false : null)}
-                  >
-                    {dialog.kind === "confirm"
-                      ? (dialog.opts as ConfirmOptions).cancelLabel ?? "Cancelar"
-                      : "Cancelar"}
+                  <button type="button" className="btn" onClick={dismiss}>
+                    Cancelar
                   </button>
                   <button
+                    type="submit"
                     className={`btn ${
-                      dialog.kind === "confirm" && (dialog.opts as ConfirmOptions).danger
-                        ? "danger-solid"
-                        : "primary"
+                      dialog.kind === "confirm" && dialog.opts.danger ? "danger-solid" : "primary"
                     }`}
-                    onClick={() => closeDialog(dialog.kind === "confirm" ? true : promptValue)}
                   >
-                    {dialog.opts.confirmLabel ??
-                      (dialog.kind === "confirm" ? "Confirmar" : "Aceptar")}
+                    {dialog.opts.confirmLabel ?? "Aceptar"}
                   </button>
                 </div>
-              </div>
-            </div>
+              </form>
+            </dialog>
           )}
         </DialogContext.Provider>
       </ToastContext.Provider>
@@ -226,7 +217,7 @@ export function ThemeToggle() {
       className="icon-btn"
       onClick={toggle}
       title={theme === "dark" ? "Cambiar a tema claro" : "Cambiar a tema oscuro"}
-      aria-label="Cambiar tema"
+      aria-label={theme === "dark" ? "Cambiar a tema claro" : "Cambiar a tema oscuro"}
     >
       <Icon name={theme === "dark" ? "sun" : "moon"} size={18} />
     </button>
@@ -244,9 +235,7 @@ export function Skeleton({
   radius?: number;
   style?: React.CSSProperties;
 }) {
-  return (
-    <span className="skeleton" style={{ height, width, borderRadius: radius, ...style }} />
-  );
+  return <span className="skeleton" style={{ height, width, borderRadius: radius, ...style }} />;
 }
 
 export function EmptyState({
@@ -260,11 +249,131 @@ export function EmptyState({
 }) {
   return (
     <div className="empty-state">
-      <span className="empty-icon">
-        <Icon name={icon} size={26} />
-      </span>
+      <Icon name={icon} size={28} />
       <p className="empty-title">{title}</p>
-      {hint && <p className="empty-hint">{hint}</p>}
+      {hint && <p className="hint">{hint}</p>}
+    </div>
+  );
+}
+
+export function LoadError({ message, onRetry }: { message: string; onRetry: () => void }) {
+  return (
+    <div className="empty-state" role="alert">
+      <Icon name="alert" size={28} />
+      <p className="empty-title">{message}</p>
+      <p className="hint">Revisa que el servidor esté encendido y vuelve a intentarlo.</p>
+      <button className="btn" onClick={onRetry}>
+        <Icon name="reload" size={16} /> Reintentar
+      </button>
+    </div>
+  );
+}
+
+export function FormError({ children }: { children: string }) {
+  if (!children) return null;
+  return (
+    <p className="error-msg" role="alert">
+      <Icon name="alert" size={16} /> {children}
+    </p>
+  );
+}
+
+export function errorText(err: unknown, fallback: string): string {
+  return err instanceof ApiRequestError ? err.message : fallback;
+}
+
+export function Field({ label, children }: { label: string; children: React.ReactNode }) {
+  return (
+    <label className="field">
+      <span>{label}</span>
+      {children}
+    </label>
+  );
+}
+
+export function MoneyInput({
+  value,
+  onChange,
+  placeholder,
+}: {
+  value: string;
+  onChange: (value: string) => void;
+  placeholder?: string;
+}) {
+  return (
+    <span className="money-input">
+      <span aria-hidden="true">$</span>
+      <input
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        placeholder={placeholder}
+        inputMode="decimal"
+        autoComplete="off"
+      />
+    </span>
+  );
+}
+
+// Dinero con los céntimos en segundo plano: están, pero no compiten con los pesos.
+export function Money({
+  minor,
+  currency = "COP",
+  cents = hasCents(minor, currency),
+}: {
+  minor: number;
+  currency?: string;
+  cents?: boolean;
+}) {
+  const [major, rest] = formatMoney(minor, currency, cents).split(",");
+  return (
+    <span className="money">
+      {major}
+      {rest != null && <small>,{rest}</small>}
+    </span>
+  );
+}
+
+export function MonthPicker({
+  value,
+  onChange,
+  allowAll,
+}: {
+  value: string; // "" = todos los meses (solo con `allowAll`)
+  onChange: (yearMonth: string) => void;
+  allowAll?: boolean;
+}) {
+  return (
+    <div className="month-picker" role="group" aria-label="Mes">
+      {value && (
+        <button
+          type="button"
+          className="icon-btn"
+          aria-label="Mes anterior"
+          onClick={() => onChange(shiftMonth(value, -1))}
+        >
+          <Icon name="left" size={18} />
+        </button>
+      )}
+      <strong aria-live="polite">{value ? formatMonth(value) : "Todos los meses"}</strong>
+      {value && (
+        <button
+          type="button"
+          className="icon-btn"
+          aria-label="Mes siguiente"
+          onClick={() => onChange(shiftMonth(value, 1))}
+        >
+          <Icon name="right" size={18} />
+        </button>
+      )}
+      {allowAll && (
+        <button
+          type="button"
+          className="link-btn"
+          onClick={() => onChange(value ? "" : currentYearMonth())}
+        >
+          {value ? "Ver todos" : "Ver un mes"}
+        </button>
+      )}
     </div>
   );
 }

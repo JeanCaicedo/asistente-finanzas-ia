@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
 import { api } from "./api/client";
-import { Icon, type IconName } from "./components/Icon";
+import { Icon, Logo, type IconName } from "./components/Icon";
 import { ThemeToggle } from "./components/ui";
+import { currentYearMonth, formatMonth } from "./lib/format";
 import Dashboard from "./pages/Dashboard";
 import Transactions from "./pages/Transactions";
 import Budgets from "./pages/Budgets";
@@ -10,133 +11,97 @@ import Chat from "./pages/Chat";
 
 type Tab = "dashboard" | "transactions" | "budgets" | "import" | "chat";
 
-const TABS: { id: Tab; label: string; icon: IconName; title: string; subtitle: string }[] = [
+const TABS: { id: Tab; label: string; short?: string; icon: IconName; title: string }[] = [
   {
     id: "dashboard",
-    label: "Dashboard",
-    icon: "dashboard",
-    title: "Dashboard",
-    subtitle: "Resumen de ingresos, gastos y tendencias del mes.",
+    label: "Resumen",
+    icon: "summary",
+    title: `Resumen de ${formatMonth(currentYearMonth())}`,
   },
-  {
-    id: "transactions",
-    label: "Transacciones",
-    icon: "transactions",
-    title: "Transacciones",
-    subtitle: "Registra, categoriza y filtra tus movimientos.",
-  },
+  { id: "transactions", label: "Movimientos", icon: "transactions", title: "Movimientos" },
   {
     id: "budgets",
     label: "Presupuestos y metas",
+    short: "Metas",
     icon: "budgets",
     title: "Presupuestos y metas",
-    subtitle: "Controla límites mensuales y avanza hacia tus objetivos.",
   },
-  {
-    id: "import",
-    label: "Importar",
-    icon: "import",
-    title: "Importar movimientos",
-    subtitle: "Sube un CSV o Excel y revisa antes de guardar.",
-  },
-  {
-    id: "chat",
-    label: "Chat IA",
-    icon: "chat",
-    title: "Chat sobre tus finanzas",
-    subtitle: "Pregunta en lenguaje natural; las cifras son exactas y trazables.",
-  },
+  { id: "import", label: "Importar", icon: "import", title: "Importar movimientos" },
+  { id: "chat", label: "Chat", icon: "chat", title: "Pregunta por tus cuentas" },
 ];
+
+type AiMode = "checking" | "on" | "off" | "offline";
+
+const AI_MODE: Record<AiMode, string> = {
+  checking: "Conectando…",
+  on: "Con redacción de IA",
+  off: "Cálculo exacto, sin IA",
+  offline: "Sin conexión con el servidor",
+};
 
 export default function App() {
   const [tab, setTab] = useState<Tab>("dashboard");
-  const [aiAvailable, setAiAvailable] = useState<boolean | null>(null);
-  const [menuOpen, setMenuOpen] = useState(false);
+  const [aiMode, setAiMode] = useState<AiMode>("checking");
 
   useEffect(() => {
     api
       .health()
-      .then((h) => setAiAvailable(h.ai_available))
-      .catch(() => setAiAvailable(false));
+      .then((h) => setAiMode(h.ai_available ? "on" : "off"))
+      .catch(() => setAiMode("offline"));
   }, []);
 
   const active = TABS.find((t) => t.id === tab)!;
 
   useEffect(() => {
     document.title = `${active.title} · Asistente de Finanzas IA`;
+    window.scrollTo(0, 0);
   }, [active.title]);
-
-  function go(id: Tab) {
-    setTab(id);
-    setMenuOpen(false);
-  }
 
   return (
     <div className="app">
-      {menuOpen && <div className="scrim" onClick={() => setMenuOpen(false)} />}
-
-      <aside className={`sidebar ${menuOpen ? "open" : ""}`}>
+      <a className="skip-link" href="#contenido">
+        Saltar al contenido
+      </a>
+      <aside className="sidebar">
         <div className="brand">
-          <span className="brand-logo">
-            <Icon name="wallet" size={22} />
+          <Logo size={34} />
+          <span>
+            Asistente
+            <br />
+            de Finanzas
           </span>
-          <div>
-            <div className="brand-name">Finanzas IA</div>
-            <div className="brand-sub">Asistente personal</div>
-          </div>
         </div>
 
-        <nav className="nav">
+        <nav className="nav" aria-label="Secciones">
           {TABS.map((t) => (
             <button
               key={t.id}
-              className={`nav-item ${tab === t.id ? "active" : ""}`}
-              onClick={() => go(t.id)}
+              className="nav-item"
+              aria-current={tab === t.id ? "page" : undefined}
+              aria-label={t.label}
+              onClick={() => setTab(t.id)}
             >
-              <Icon name={t.icon} size={19} />
-              {t.label}
+              <Icon name={t.icon} size={20} />
+              <span className={t.short && "nav-long"}>{t.label}</span>
+              {t.short && <span className="nav-short">{t.short}</span>}
             </button>
           ))}
         </nav>
 
-        <div className="sidebar-footer">
-          <span className={`pill ${aiAvailable ? "on" : "off"}`}>
-            <span className="dot" />
-            {aiAvailable == null
-              ? "Comprobando IA…"
-              : aiAvailable
-                ? "IA disponible"
-                : "IA no disponible"}
-          </span>
-        </div>
+        <p className="ai-mode">{AI_MODE[aiMode]}</p>
       </aside>
 
-      <div className="main">
-        <header className="topbar">
-          <button
-            className="icon-btn menu-btn"
-            onClick={() => setMenuOpen(true)}
-            aria-label="Abrir menú"
-          >
-            <Icon name="menu" size={18} />
-          </button>
-          <div className="page-heading">
-            <h1>{active.title}</h1>
-            <p>{active.subtitle}</p>
-          </div>
-          <div className="topbar-right">
-            <ThemeToggle />
-          </div>
+      <main className={`content page-${tab}`} id="contenido" tabIndex={-1} key={tab}>
+        <header className="page-head">
+          <h1>{active.title}</h1>
+          <ThemeToggle />
         </header>
-
-        <main className="content" key={tab}>
-          {tab === "dashboard" && <Dashboard />}
-          {tab === "transactions" && <Transactions />}
-          {tab === "budgets" && <Budgets />}
-          {tab === "import" && <ImportPage />}
-          {tab === "chat" && <Chat aiAvailable={aiAvailable ?? false} />}
-        </main>
-      </div>
+        {tab === "dashboard" && <Dashboard />}
+        {tab === "transactions" && <Transactions />}
+        {tab === "budgets" && <Budgets />}
+        {tab === "import" && <ImportPage />}
+        {tab === "chat" && <Chat aiAvailable={aiMode === "on"} />}
+      </main>
     </div>
   );
 }

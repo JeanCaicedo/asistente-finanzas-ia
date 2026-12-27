@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from "react";
-import { api, ApiRequestError } from "../api/client";
+import { api } from "../api/client";
 import { Icon } from "../components/Icon";
-import { formatMoney } from "../lib/format";
+import { errorText, Money } from "../components/ui";
+import { humanizeAnswer } from "../lib/format";
 import type { ChatAnswer } from "../types";
 
 interface Msg {
@@ -11,9 +12,9 @@ interface Msg {
 }
 
 const SUGGESTIONS = [
-  "¿cuánto gasté en comida este mes?",
-  "¿cuál es mi neto este mes?",
-  "¿puedo permitirme un gasto de 300000 este mes?",
+  "¿Cuánto gasté en comida este mes?",
+  "¿Cuál fue mi neto el mes pasado?",
+  "¿Puedo permitirme un gasto de 300 mil este mes?",
 ];
 
 export default function Chat({ aiAvailable }: { aiAvailable: boolean }) {
@@ -21,9 +22,10 @@ export default function Chat({ aiAvailable }: { aiAvailable: boolean }) {
   const [input, setInput] = useState("");
   const [busy, setBusy] = useState(false);
   const logRef = useRef<HTMLDivElement>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
-    logRef.current?.scrollTo({ top: logRef.current.scrollHeight, behavior: "smooth" });
+    logRef.current?.scrollTo({ top: logRef.current.scrollHeight });
   }, [messages, busy]);
 
   async function send(question: string) {
@@ -31,99 +33,126 @@ export default function Chat({ aiAvailable }: { aiAvailable: boolean }) {
     setMessages((m) => [...m, { role: "user", text: question }]);
     setInput("");
     setBusy(true);
+    inputRef.current?.focus();
     try {
       const answer = await api.chat(question);
-      setMessages((m) => [...m, { role: "bot", text: answer.answer, answer }]);
+      setMessages((m) => [...m, { role: "bot", text: humanizeAnswer(answer.answer), answer }]);
     } catch (err) {
-      const text = err instanceof ApiRequestError ? err.message : "No se pudo responder.";
-      setMessages((m) => [...m, { role: "bot", text }]);
+      setMessages((m) => [...m, { role: "bot", text: errorText(err, "No se pudo responder.") }]);
     } finally {
       setBusy(false);
     }
   }
 
+  const suggestions = (
+    <ul className="suggestions">
+      {SUGGESTIONS.map((s) => (
+        <li key={s}>
+          <button onClick={() => send(s)} disabled={busy}>
+            {s}
+          </button>
+        </li>
+      ))}
+    </ul>
+  );
+
   return (
-    <div className="card chat-card">
-      <div className="card-header">
-        <span className="card-icon">
-          <Icon name="sparkles" size={17} />
-        </span>
-        <h2>Chat sobre tus finanzas</h2>
-        {!aiAvailable && (
-          <span className="pill off" style={{ marginLeft: "auto" }}>
-            <span className="dot" /> modo degradado
-          </span>
-        )}
-      </div>
-
-      {!aiAvailable && (
-        <p className="hint" style={{ marginBottom: 12 }}>
-          IA no disponible: las cifras se calculan igual (deterministas) y la respuesta se muestra en
-          modo degradado.
+    <div className="split">
+      <section className="split-entry chat-aside">
+        <h2>Prueba con</h2>
+        {suggestions}
+        <h2>Cómo responde</h2>
+        <p className="hint">
+          {aiAvailable
+            ? "Las cifras se calculan con tus movimientos. La IA solo redacta la respuesta; si escribe un monto distinto, se muestra el texto calculado."
+            : "Las cifras se calculan con tus movimientos y se muestran tal cual. No hay una IA conectada que redacte las respuestas."}
         </p>
-      )}
+        <p className="hint">Entiende un mes a la vez y montos como «5 millones» o «50 mil».</p>
+      </section>
 
-      <div className="chat-log" ref={logRef}>
-        {messages.length === 0 && (
-          <div className="hint">
-            Pregunta cosas como:
-            <div className="suggestions">
-              {SUGGESTIONS.map((s) => (
-                <button key={s} className="suggestion" onClick={() => send(s)}>
-                  {s}
-                </button>
-              ))}
+      <section className="split-main panel chat" aria-label="Conversación">
+        <div className="chat-log" ref={logRef} aria-live="polite" tabIndex={0}>
+          {messages.length === 0 && (
+            <div className="empty-state">
+              <Icon name="chat" size={28} />
+              <p className="empty-title">¿Qué quieres saber de tus cuentas?</p>
+              <p className="hint">
+                Pregunta por una categoría, por el neto de un mes o si te alcanza para un gasto.
+              </p>
+              {/* En pantallas angostas la columna lateral queda debajo del chat */}
+              {suggestions}
             </div>
-          </div>
-        )}
-        {messages.map((m, i) => (
-          <div key={i} className={`bubble ${m.role}`}>
-            {m.text}
-            {m.answer?.degraded && (
-              <div className="degraded-note">Respuesta degradada, sin IA.</div>
-            )}
-            {m.answer?.citations?.map((c, j) => (
-              <div key={j} className="citation">
-                {c.label}
-                {c.amount_minor != null && <>: {formatMoney(c.amount_minor)}</>}
-                {c.transaction_ids.length > 0 && <> · {c.transaction_ids.length} transacción(es)</>}
-              </div>
-            ))}
-          </div>
-        ))}
-        {busy && (
-          <div className="bubble bot typing">
-            <TypingDots />
-          </div>
-        )}
-      </div>
+          )}
+          {messages.map((m, i) =>
+            m.role === "user" ? (
+              <p key={i} className="question">
+                {m.text}
+              </p>
+            ) : (
+              <Answer key={i} msg={m} />
+            ),
+          )}
+          {busy && <p className="muted">Calculando…</p>}
+        </div>
 
-      <form
-        className="chat-form"
-        onSubmit={(e) => {
-          e.preventDefault();
-          send(input);
-        }}
-      >
-        <input
-          value={input}
-          onChange={(e) => setInput(e.target.value)}
-          placeholder="Escribe tu pregunta…"
-          disabled={busy}
-        />
-        <button className="btn primary" type="submit" disabled={busy || !input.trim()}>
-          <Icon name="send" size={16} /> Enviar
-        </button>
-      </form>
+        <form
+          className="chat-form"
+          onSubmit={(e) => {
+            e.preventDefault();
+            send(input);
+          }}
+        >
+          <input
+            ref={inputRef}
+            aria-label="Tu pregunta"
+            value={input}
+            onChange={(e) => setInput(e.target.value)}
+            placeholder="¿Cuánto gasté en transporte en noviembre?"
+          />
+          <button
+            className="btn primary"
+            type="submit"
+            aria-label="Preguntar"
+            disabled={busy || !input.trim()}
+          >
+            <span>Preguntar</span> <Icon name="send" size={18} />
+          </button>
+        </form>
+      </section>
     </div>
   );
 }
 
-function TypingDots() {
+// Quién escribió la respuesta: nunca se le atribuye a la IA un texto que no redactó.
+function authorship({ needs_input, degraded }: ChatAnswer): string {
+  if (needs_input) return "Falta un dato para calcular";
+  return degraded ? "Cálculo exacto, sin IA" : "Cifras calculadas, redacción de IA";
+}
+
+function Answer({ msg: { text, answer } }: { msg: Msg }) {
   return (
-    <span style={{ display: "inline-flex", gap: 4, alignItems: "center" }}>
-      Pensando
-      <span className="typing-dots">…</span>
-    </span>
+    <div className="answer">
+      <p className="answer-text">{text}</p>
+      {answer && answer.citations.length > 0 && (
+        <dl className="sources">
+          {answer.citations.map((c) => (
+            <div key={c.label}>
+              <dt>
+                {humanizeAnswer(c.label)}
+                {c.transaction_ids.length > 0 && (
+                  <small>
+                    {c.transaction_ids.length === 1
+                      ? "1 movimiento"
+                      : `${c.transaction_ids.length} movimientos`}
+                  </small>
+                )}
+              </dt>
+              <dd>{c.amount_minor != null && <Money minor={c.amount_minor} />}</dd>
+            </div>
+          ))}
+        </dl>
+      )}
+      {answer && <p className="authorship">{authorship(answer)}</p>}
+    </div>
   );
 }

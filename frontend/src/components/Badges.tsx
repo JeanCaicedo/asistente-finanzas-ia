@@ -1,13 +1,7 @@
-import type { BudgetStatus, CategoryStatus, GoalStatus } from "../types";
-
-const CATEGORY_LABELS: Record<CategoryStatus, string> = {
-  ai_suggested: "Sugerida por IA",
-  user_confirmed: "Confirmada",
-  uncategorized: "Sin categorizar",
-};
+import type { BudgetStatus, GoalStatus, Transaction } from "../types";
 
 const BUDGET_LABELS: Record<BudgetStatus, string> = {
-  ok: "En rango",
+  ok: "Dentro del límite",
   near: "Cerca del límite",
   exceeded: "Excedido",
 };
@@ -18,19 +12,20 @@ const GOAL_LABELS: Record<GoalStatus, string> = {
   overdue: "Vencida",
 };
 
-export function CategoryBadge({ status, confidence }: { status: CategoryStatus; confidence?: number | null }) {
+export function StatusBadge({ status }: { status: BudgetStatus | GoalStatus }) {
+  const label = { ...BUDGET_LABELS, ...GOAL_LABELS }[status];
+  return <span className={`badge ${status}`}>{label}</span>;
+}
+
+// Dice quién propuso la categoría. El backend marca como `ai_suggested` también las que salen
+// de palabras clave; esas llegan sin confianza y no se le atribuyen a la IA.
+export function CategoryNote({ tx }: { tx: Transaction }) {
+  if (tx.category_status !== "ai_suggested") return null;
   return (
-    <span className={`badge ${status}`}>
-      {CATEGORY_LABELS[status]}
-      {status === "ai_suggested" && confidence != null ? ` · ${Math.round(confidence * 100)}%` : ""}
+    <span className="category-note">
+      {tx.ai_confidence == null
+        ? "Sugerida por palabra clave"
+        : `Sugerida por IA, ${Math.round(tx.ai_confidence * 100)}\u00a0% de confianza`}
     </span>
   );
-}
-
-export function BudgetBadge({ status }: { status: BudgetStatus }) {
-  return <span className={`badge ${status}`}>{BUDGET_LABELS[status]}</span>;
-}
-
-export function GoalBadge({ status }: { status: GoalStatus }) {
-  return <span className={`badge ${status}`}>{GOAL_LABELS[status]}</span>;
 }

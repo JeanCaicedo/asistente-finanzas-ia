@@ -1,14 +1,11 @@
-import { useEffect, useState } from "react";
+import { Fragment, useEffect, useState } from "react";
 import {
   Area,
   AreaChart,
   Bar,
   BarChart,
   CartesianGrid,
-  Cell,
-  Legend,
-  Pie,
-  PieChart,
+  ReferenceLine,
   ResponsiveContainer,
   Tooltip,
   XAxis,
@@ -16,238 +13,268 @@ import {
 } from "recharts";
 import { api } from "../api/client";
 import { Icon } from "../components/Icon";
-import { CHART_COLORS, MoneyTooltip, useChartTheme } from "../components/ChartBits";
-import { EmptyState, Skeleton } from "../components/ui";
-import { currentYearMonth, formatMoney } from "../lib/format";
-import type { CategoryReport, MonthlyPoint, Transaction } from "../types";
+import { moneyAxis, monthAxis, MoneyTooltip } from "../components/ChartBits";
+import { EmptyState, errorText, LoadError, Money, Skeleton, useToast } from "../components/ui";
+import {
+  currentYearMonth,
+  formatDate,
+  formatMoney,
+  formatMonth,
+  formatPercent,
+  hasCents,
+} from "../lib/format";
+import type { CategoryReport, CategoryReportItem, MonthlyPoint, Transaction } from "../types";
 
 export default function Dashboard() {
   const [ym] = useState(currentYearMonth());
   const [report, setReport] = useState<CategoryReport | null>(null);
   const [monthly, setMonthly] = useState<MonthlyPoint[]>([]);
-  const [drill, setDrill] = useState<{ name: string; txs: Transaction[] } | null>(null);
-  const [loading, setLoading] = useState(true);
-  const ct = useChartTheme();
+  const [error, setError] = useState("");
 
-  useEffect(() => {
+  function load() {
+    setError("");
     Promise.all([api.reportByCategory(ym), api.reportMonthly(6)])
       .then(([r, m]) => {
         setReport(r);
         setMonthly(m);
       })
-      .finally(() => setLoading(false));
-  }, [ym]);
+      .catch((err) => setError(errorText(err, "No se pudo cargar el resumen.")));
+  }
 
-  async function openDrill(name: string, ids: number[]) {
-    // Trazabilidad (FR-016): mostrar las transacciones que componen la cifra.
-    const all = await api.listTransactions({ year_month: ym, type: "expense" });
-    setDrill({ name, txs: all.filter((t) => ids.includes(t.id)) });
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useEffect(load, [ym]);
+
+  if (error) return <LoadError message={error} onRetry={load} />;
+  if (!report) return <DashboardSkeleton />;
+
+  if (!monthly.some((m) => m.income_minor || m.expense_minor)) {
+    return (
+      <section className="panel">
+        <EmptyState
+          icon="summary"
+          title="Todavía no hay cuentas que resumir"
+          hint="Agrega un movimiento o importa un archivo y aquí verás en qué se va el dinero."
+        />
+      </section>
+    );
   }
 
   const totals = monthly.find((m) => m.year_month === ym);
-  const pieData = (report?.items ?? []).map((i) => ({
-    name: i.category_name,
-    value: i.amount_minor,
-    ids: i.transaction_ids,
-  }));
-  const currency = report?.currency ?? "COP";
-  const tickMoney = (v: number) => `${Math.round(v / 100000)}`;
-
-  if (loading) return <DashboardSkeleton />;
+  const { currency } = report;
+  const unit = currency === "COP" ? "Millones de pesos" : `Millones (${currency})`;
 
   return (
     <>
-      <div className="grid grid-3">
-        <StatCard
-          icon="up"
-          tone="income"
-          label={`Ingresos del mes · ${ym}`}
-          value={formatMoney(totals?.income_minor ?? 0, currency)}
-        />
-        <StatCard
-          icon="down"
-          tone="expense"
-          label="Gastos del mes"
-          value={formatMoney(totals?.expense_minor ?? 0, currency)}
-        />
-        <StatCard
-          icon="wallet"
-          tone="net"
-          label="Neto del mes"
-          value={formatMoney(totals?.net_minor ?? 0, currency)}
-        />
-      </div>
-
-      <div className="grid grid-2">
-        <div className="card">
-          <div className="card-header">
-            <span className="card-icon">
-              <Icon name="budgets" size={17} />
-            </span>
-            <h2>Gasto por categoría</h2>
-            {report && (
-              <span className="header-note">
-                Total {formatMoney(report.total_minor, currency)}
-              </span>
-            )}
-          </div>
-          {pieData.length === 0 ? (
-            <EmptyState icon="budgets" title="Sin gastos este mes" hint="Registra o importa movimientos para ver el desglose." />
-          ) : (
-            <>
-              <ResponsiveContainer width="100%" height={280}>
-                <PieChart>
-                  <Pie
-                    data={pieData}
-                    dataKey="value"
-                    nameKey="name"
-                    innerRadius={62}
-                    outerRadius={100}
-                    paddingAngle={2}
-                    stroke="none"
-                    onClick={(e: any) => openDrill(e.name, e.ids)}
-                  >
-                    {pieData.map((_, i) => (
-                      <Cell key={i} fill={CHART_COLORS[i % CHART_COLORS.length]} cursor="pointer" />
-                    ))}
-                  </Pie>
-                  <Tooltip content={<MoneyTooltip currency={currency} />} />
-                  <Legend
-                    iconType="circle"
-                    wrapperStyle={{ fontSize: 12.5, color: ct.axis }}
-                  />
-                </PieChart>
-              </ResponsiveContainer>
-              <p className="hint" style={{ marginTop: 4 }}>
-                La suma de categorías cuadra con el total. Haz clic en una porción para ver sus
-                transacciones.
-              </p>
-            </>
-          )}
+      <dl className="statement">
+        <div>
+          <dt>Ingresos</dt>
+          <dd className="income">
+            <Money minor={totals?.income_minor ?? 0} currency={currency} />
+          </dd>
         </div>
-
-        <div className="card">
-          <div className="card-header">
-            <span className="card-icon">
-              <Icon name="transactions" size={17} />
+        <div className="minus">
+          <dt>Gastos</dt>
+          <dd>
+            <Money minor={totals?.expense_minor ?? 0} currency={currency} />
+          </dd>
+        </div>
+        <div className="equals">
+          <dt>Neto del mes</dt>
+          <dd className={(totals?.net_minor ?? 0) < 0 ? "negative" : ""}>
+            <span className="total">
+              <Money minor={totals?.net_minor ?? 0} currency={currency} />
             </span>
-            <h2>Ingresos vs gastos</h2>
-            <span className="header-note">Últimos 6 meses</span>
+          </dd>
+        </div>
+      </dl>
+
+      <div className="overview">
+        <section className="panel">
+          <div className="panel-head">
+            <h2>Gasto por categoría</h2>
+            {report.items.length > 0 && <p>Abre una para ver los movimientos que la componen</p>}
           </div>
-          {monthly.length === 0 ? (
-            <EmptyState icon="transactions" title="Sin datos suficientes" />
+          {report.items.length === 0 ? (
+            <EmptyState
+              icon="summary"
+              title="Sin gastos este mes"
+              hint="Registra o importa movimientos para ver el desglose."
+            />
           ) : (
-            <ResponsiveContainer width="100%" height={300}>
-              <BarChart data={monthly} barGap={6}>
-                <CartesianGrid strokeDasharray="3 3" stroke={ct.grid} vertical={false} />
-                <XAxis dataKey="year_month" stroke={ct.axis} fontSize={12} tickLine={false} axisLine={false} />
-                <YAxis stroke={ct.axis} fontSize={12} tickLine={false} axisLine={false} tickFormatter={tickMoney} />
-                <Tooltip cursor={{ fill: ct.grid }} content={<MoneyTooltip currency={currency} />} />
-                <Legend iconType="circle" wrapperStyle={{ fontSize: 12.5 }} />
-                <Bar dataKey="income_minor" name="Ingresos" fill={ct.income} radius={[6, 6, 0, 0]} maxBarSize={34} />
-                <Bar dataKey="expense_minor" name="Gastos" fill={ct.expense} radius={[6, 6, 0, 0]} maxBarSize={34} />
+            <CategoryLedger report={report} ym={ym} />
+          )}
+        </section>
+
+        <div className="charts">
+          <section className="panel">
+            <div className="panel-head">
+              <h2>Ingresos y gastos</h2>
+              <ul className="legend">
+                <li>
+                  <span className="key" style={{ background: "var(--chart-income)" }} /> Ingresos
+                </li>
+                <li>
+                  <span className="key" style={{ background: "var(--chart-expense)" }} /> Gastos
+                </li>
+              </ul>
+              <p>{unit}, últimos seis meses</p>
+            </div>
+            <ResponsiveContainer width="100%" height={214}>
+              <BarChart data={monthly} barGap={2} margin={{ top: 8, right: 4, bottom: 0, left: 0 }}>
+                <CartesianGrid stroke="var(--line)" vertical={false} syncWithTicks />
+                <XAxis {...monthAxis} />
+                <YAxis
+                  {...moneyAxis(
+                    monthly.flatMap((m) => [m.income_minor, m.expense_minor]),
+                    currency,
+                  )}
+                />
+                <Tooltip
+                  cursor={{ fill: "var(--sub)" }}
+                  content={<MoneyTooltip currency={currency} />}
+                />
+                <Bar
+                  dataKey="income_minor"
+                  name="Ingresos"
+                  fill="var(--chart-income)"
+                  radius={[3, 3, 0, 0]}
+                  maxBarSize={22}
+                  isAnimationActive={false}
+                />
+                <Bar
+                  dataKey="expense_minor"
+                  name="Gastos"
+                  fill="var(--chart-expense)"
+                  radius={[3, 3, 0, 0]}
+                  maxBarSize={22}
+                  isAnimationActive={false}
+                />
               </BarChart>
             </ResponsiveContainer>
-          )}
-        </div>
-      </div>
+          </section>
 
-      <div className="card">
-        <div className="card-header">
-          <span className="card-icon">
-            <Icon name="up" size={17} />
-          </span>
-          <h2>Tendencia del saldo neto</h2>
-          <span className="header-note">En miles (÷100.000)</span>
-        </div>
-        <ResponsiveContainer width="100%" height={240}>
-          <AreaChart data={monthly}>
-            <defs>
-              <linearGradient id="netFill" x1="0" y1="0" x2="0" y2="1">
-                <stop offset="0%" stopColor={ct.net} stopOpacity={0.35} />
-                <stop offset="100%" stopColor={ct.net} stopOpacity={0} />
-              </linearGradient>
-            </defs>
-            <CartesianGrid strokeDasharray="3 3" stroke={ct.grid} vertical={false} />
-            <XAxis dataKey="year_month" stroke={ct.axis} fontSize={12} tickLine={false} axisLine={false} />
-            <YAxis stroke={ct.axis} fontSize={12} tickLine={false} axisLine={false} tickFormatter={tickMoney} />
-            <Tooltip content={<MoneyTooltip currency={currency} />} />
-            <Area
-              type="monotone"
-              dataKey="net_minor"
-              name="Neto"
-              stroke={ct.net}
-              strokeWidth={2.5}
-              fill="url(#netFill)"
-              dot={{ r: 3, fill: ct.net, strokeWidth: 0 }}
-              activeDot={{ r: 5 }}
-            />
-          </AreaChart>
-        </ResponsiveContainer>
-      </div>
-
-      {drill && (
-        <div className="card">
-          <div className="card-header">
-            <span className="card-icon">
-              <Icon name="search" size={17} />
-            </span>
-            <h2>Transacciones de {drill.name}</h2>
-            <button className="link-btn" style={{ marginLeft: "auto" }} onClick={() => setDrill(null)}>
-              <Icon name="close" size={15} /> Cerrar
-            </button>
-          </div>
-          {drill.txs.length === 0 ? (
-            <EmptyState icon="search" title="Sin transacciones para mostrar" />
-          ) : (
-            <div className="table-wrap">
-              <table>
-                <thead>
-                  <tr>
-                    <th>Fecha</th>
-                    <th>Descripción</th>
-                    <th className="num">Monto</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {drill.txs.map((t) => (
-                    <tr key={t.id}>
-                      <td>{t.date}</td>
-                      <td>{t.description || <span className="faint">—</span>}</td>
-                      <td className="num amount expense">{formatMoney(t.amount_minor, t.currency)}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+          <section className="panel">
+            <div className="panel-head">
+              <h2>Neto de cada mes</h2>
+              <p>{unit} que quedaron después de los gastos</p>
             </div>
-          )}
+            <ResponsiveContainer width="100%" height={166}>
+              <AreaChart data={monthly} margin={{ top: 8, right: 4, bottom: 0, left: 0 }}>
+                <CartesianGrid stroke="var(--line)" vertical={false} syncWithTicks />
+                <XAxis {...monthAxis} axisLine={false} padding={{ left: 36, right: 36 }} />
+                <YAxis
+                  {...moneyAxis(
+                    monthly.map((m) => m.net_minor),
+                    currency,
+                  )}
+                />
+                <ReferenceLine y={0} stroke="var(--rule)" />
+                <Tooltip
+                  cursor={{ stroke: "var(--rule)" }}
+                  content={<MoneyTooltip currency={currency} />}
+                />
+                <Area
+                  type="linear"
+                  dataKey="net_minor"
+                  name="Neto"
+                  stroke="var(--chart-income)"
+                  strokeWidth={2}
+                  fill="var(--chart-income)"
+                  fillOpacity={0.1}
+                  dot={{
+                    r: 4,
+                    fill: "var(--chart-income)",
+                    fillOpacity: 1,
+                    stroke: "var(--surface)",
+                  }}
+                  activeDot={{ r: 5, stroke: "var(--surface)" }}
+                  isAnimationActive={false}
+                />
+              </AreaChart>
+            </ResponsiveContainer>
+          </section>
         </div>
-      )}
+      </div>
+
+      {/* Las mismas cifras de los gráficos, para lectores de pantalla */}
+      <div className="sr-only">
+        <table>
+          <caption>Ingresos, gastos y neto de los últimos seis meses</caption>
+          <thead>
+            <tr>
+              <th>Mes</th>
+              <th>Ingresos</th>
+              <th>Gastos</th>
+              <th>Neto</th>
+            </tr>
+          </thead>
+          <tbody>
+            {monthly.map((m) => (
+              <tr key={m.year_month}>
+                <th>{formatMonth(m.year_month)}</th>
+                <td>{formatMoney(m.income_minor, currency)}</td>
+                <td>{formatMoney(m.expense_minor, currency)}</td>
+                <td>{formatMoney(m.net_minor, currency)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
     </>
   );
 }
 
-function StatCard({
-  icon,
-  tone,
-  label,
-  value,
-}: {
-  icon: "up" | "down" | "wallet";
-  tone: "income" | "expense" | "net";
-  label: string;
-  value: string;
-}) {
+function CategoryLedger({ report, ym }: { report: CategoryReport; ym: string }) {
+  const [open, setOpen] = useState<{ item: CategoryReportItem; txs: Transaction[] } | null>(null);
+  const toast = useToast();
+  const { currency, items, total_minor } = report;
+  const cents = items.some((i) => hasCents(i.amount_minor, currency));
+
+  async function toggle(item: CategoryReportItem) {
+    if (open?.item === item) return setOpen(null);
+    // Trazabilidad (FR-016): mostrar las transacciones que componen la cifra.
+    try {
+      const all = await api.listTransactions({ year_month: ym, type: "expense" });
+      setOpen({ item, txs: all.filter((t) => item.transaction_ids.includes(t.id)) });
+    } catch (err) {
+      toast(errorText(err, "No se pudieron cargar los movimientos."), "error");
+    }
+  }
+
   return (
-    <div className="stat-card">
-      <div className="stat-top">
-        <span className={`stat-ico ${tone}`}>
-          <Icon name={icon} size={18} />
+    <div className="cat-ledger">
+      {items.map((item) => {
+        const isOpen = open?.item === item;
+        return (
+          <Fragment key={item.category_id ?? "none"}>
+            <button className="cat-row" aria-expanded={isOpen} onClick={() => toggle(item)}>
+              <span className="cat-name">{item.category_name}</span>
+              <span className="cat-bar" aria-hidden="true">
+                <span style={{ width: `${(item.amount_minor / items[0].amount_minor) * 100}%` }} />
+              </span>
+              <span className="cat-pct">{formatPercent(item.amount_minor / total_minor)}</span>
+              <Money minor={item.amount_minor} currency={currency} cents={cents} />
+              <Icon name="down" size={16} />
+            </button>
+            {isOpen && (
+              <ul className="cat-detail">
+                {open.txs.map((t) => (
+                  <li key={t.id}>
+                    <span className="muted">{formatDate(t.date)}</span>
+                    <span>{t.description || "Sin descripción"}</span>
+                    <Money minor={t.amount_minor} currency={t.currency} cents={cents} />
+                  </li>
+                ))}
+              </ul>
+            )}
+          </Fragment>
+        );
+      })}
+      <div className="cat-total">
+        <span>Total de gastos</span>
+        <span className="total">
+          <Money minor={total_minor} currency={currency} cents={cents} />
         </span>
-        <span className="stat-label">{label}</span>
-      </div>
-      <div className={`stat-value ${tone === "income" ? "income" : tone === "expense" ? "expense" : ""}`}>
-        {value}
       </div>
     </div>
   );
@@ -255,30 +282,16 @@ function StatCard({
 
 function DashboardSkeleton() {
   return (
-    <>
-      <div className="grid grid-3">
+    <div aria-busy="true" aria-label="Cargando el resumen">
+      <div className="statement">
         {[0, 1, 2].map((i) => (
-          <div className="stat-card" key={i}>
-            <div className="stat-top">
-              <Skeleton width={34} height={34} radius={10} />
-              <Skeleton width={120} height={12} />
-            </div>
-            <Skeleton width={140} height={26} />
-          </div>
+          <Skeleton key={i} height={56} />
         ))}
       </div>
-      <div className="grid grid-2">
-        {[0, 1].map((i) => (
-          <div className="card" key={i}>
-            <Skeleton width={180} height={16} style={{ marginBottom: 18 }} />
-            <Skeleton height={260} radius={12} />
-          </div>
-        ))}
+      <div className="overview">
+        <Skeleton height={480} />
+        <Skeleton height={480} />
       </div>
-      <div className="card">
-        <Skeleton width={180} height={16} style={{ marginBottom: 18 }} />
-        <Skeleton height={220} radius={12} />
-      </div>
-    </>
+    </div>
   );
 }
