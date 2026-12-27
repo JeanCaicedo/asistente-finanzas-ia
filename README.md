@@ -7,39 +7,44 @@ precargados (~3 meses). **Backend Python/FastAPI + SQLite** concentra TODA la l�
 cálculo financiero (totales, presupuestos, metas) de forma determinista y con tests en
 pytest; la IA (**Google Gemini**, clave por entorno) solo sugiere categorías y redacta las
 respuestas del chat — **nunca calcula cifras**. Frontend en **React + Vite + TypeScript**
-con Recharts. Degradación controlada si Gemini falla o no hay clave.
+con Recharts. Si Gemini falla o no hay clave, la app muestra el cálculo exacto y lo dice
+("Cálculo exacto, sin IA").
 
 Especificación completa en [`specs/001-finance-assistant/`](specs/001-finance-assistant/)
 (spec, plan, contratos OpenAPI, data-model, quickstart).
 
-![Dashboard con ingresos, gastos y neto del mes](docs/capturas/dashboard.png)
+![Resumen del mes: ingresos menos gastos, gasto por categoría y gráficos de seis meses](docs/capturas/resumen.png)
 
 <details>
 <summary>Más capturas: importación y chat</summary>
 
 ![Vista previa de una importación CSV](docs/capturas/importacion.png)
-![Chat en modo degradado, sin clave de IA](docs/capturas/chat.png)
+![Chat sin clave de IA: cada respuesta trae su cálculo y su fuente](docs/capturas/chat.png)
 
 </details>
+
+Las capturas usan datos inventados.
 
 ## Características
 
 - Registro, listado, edición y borrado de transacciones con datos de ejemplo precargados.
 - Categorización automática con IA (con confianza) y **fallback determinista por palabras
   clave**; la corrección del usuario siempre prevalece.
-- Dashboard con gasto por categoría, ingresos vs gastos y tendencia del neto; cada cifra
-  es **trazable** (drill-down a las transacciones que la componen) y la suma por categoría
+- Resumen del mes con gasto por categoría, ingresos y gastos, y neto de cada mes; cada
+  categoría es **trazable** (se abre y muestra los movimientos que la componen) y la suma por categoría
   cuadra con el total.
 - Presupuestos mensuales con alertas (cerca del 80% / excedido) y metas de ahorro con
   aportes manuales.
-- Chat en lenguaje natural con las mismas cifras del dashboard y sus fuentes. Entiende montos
+- Chat en lenguaje natural con las mismas cifras del resumen y sus fuentes. Entiende montos
   como "5 millones" o "50 mil" y un mes a la vez ("el mes pasado", "en noviembre"); si algo es
   ambiguo, pregunta. Si la IA redacta un monto que no se calculó (solo se le permite redondear
   menos de 1 % al decir "mil" o "millones"), se descarta su texto y se muestra el calculado.
 - Importación CSV/Excel (`.xlsx`) con detección automática de columnas, validación fila a fila y
   aviso de duplicados.
 - Precisión exacta de dinero: montos como **enteros en unidades menores (céntimos)**, nunca
-  `float`. El frontend nunca hace aritmética; solo formatea.
+  `float`. El frontend no calcula montos; solo los formatea.
+- Interfaz adaptable desde 320 px, con tema claro y oscuro, y tipografía servida desde la
+  propia app (Commissioner, licencia OFL).
 
 ### Cómo se leen los archivos importados
 
@@ -54,9 +59,9 @@ Especificación completa en [`specs/001-finance-assistant/`](specs/001-finance-a
 ## Requisitos
 
 - Python 3.11+ (probado con 3.14)
-- Node.js 18+
+- Node.js 18+ (las pruebas del frontend piden 22.18 o superior)
 - (Opcional) Clave gratis de Gemini: https://aistudio.google.com/apikey — sin ella la app
-  funciona igual (categorización por fallback y chat en modo degradado).
+  funciona igual (categorías por palabra clave y chat con el cálculo exacto, sin redacción).
 
 ## Arranque (dos comandos)
 
@@ -92,7 +97,7 @@ Abre el frontend (Vite suele servir en http://localhost:5173).
 
 | Variable | Descripción | Por defecto |
 |----------|-------------|-------------|
-| `GEMINI_API_KEY` | Clave de Gemini (vacío ⇒ chat degradado + fallback de categorías) | — |
+| `GEMINI_API_KEY` | Clave de Gemini (vacío ⇒ chat sin redacción de IA + categorías por palabra clave) | — |
 | `GEMINI_MODEL` | Modelo de Gemini | `gemini-2.5-flash` |
 | `DEFAULT_CURRENCY` | Moneda única de la demo (ISO 4217) | `COP` |
 | `TIMEZONE` | Zona horaria que define "hoy" y el mes actual | `America/Bogota` |
@@ -104,11 +109,13 @@ Abre el frontend (Vite suele servir en http://localhost:5173).
 
 ```bash
 cd backend && pytest -q
+cd frontend && npm test
 ```
 
-Cubre utilidades de dinero, cálculos financieros (totales, presupuestos, metas), reportes,
+El backend cubre utilidades de dinero, cálculos financieros (totales, presupuestos, metas), reportes,
 fallback de categorización, importación, chat, API y privacidad de logs. La IA se prueba solo con
-respuestas simuladas: los tests nunca llaman a Gemini.
+respuestas simuladas: los tests nunca llaman a Gemini. En el frontend se prueba el formato de
+dinero, fechas y ejes.
 
 ## Sembrar / reiniciar datos
 
@@ -117,7 +124,7 @@ cd backend && python -m scripts.seed          # siembra datos de ejemplo
 cd backend && python -m scripts.seed --reset  # borra datos de usuario y re-siembra
 ```
 
-Desde la UI: **"Recargar datos de ejemplo"** y **"Empezar de cero"** (en Transacciones).
+Desde la UI: **"Recargar datos de ejemplo"** y **"Empezar de cero"** (en Movimientos).
 
 ## Arquitectura
 
@@ -129,7 +136,8 @@ backend/app/
   llm/gemini.py   # adaptador de IA (degrada sin lanzar)
   routers/        # endpoints FastAPI
 frontend/src/
-  api/client.ts, lib/format.ts (solo presentación), types.ts
+  api/client.ts, lib/format.ts (solo presentación), types.ts, index.css (tokens y estilos)
+  components/     # iconos, avisos, diálogos, campos y piezas de los gráficos
   pages/          # Dashboard, Transactions, Budgets, ImportPage, Chat
 ```
 
