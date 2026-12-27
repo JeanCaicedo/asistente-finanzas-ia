@@ -1,9 +1,21 @@
 import { useRef, useState } from "react";
-import { api, ApiRequestError } from "../api/client";
+import { api } from "../api/client";
 import { Icon } from "../components/Icon";
-import { useToast } from "../components/ui";
-import { formatMoney } from "../lib/format";
+import { errorText, FormError, Money, useToast } from "../components/ui";
+import { formatDate, hasCents } from "../lib/format";
 import type { ImportPreview, ImportResult, TxType } from "../types";
+
+const MAPPING = [
+  ["Fecha", "date"],
+  ["Descripción", "description"],
+  ["Monto", "amount"],
+  ["Tipo", "type"],
+] as const;
+
+// El backend cuenta las filas de datos desde 0; -1 es un problema del archivo entero.
+function rowIssue({ row_index, reason }: { row_index: number; reason: string }): string {
+  return row_index < 0 ? reason : `Fila ${row_index + 1}: ${reason}`;
+}
 
 export default function ImportPage() {
   const [preview, setPreview] = useState<ImportPreview | null>(null);
@@ -25,10 +37,12 @@ export default function ImportPage() {
     try {
       setPreview(await api.importPreview(file));
     } catch (err) {
-      setError(err instanceof ApiRequestError ? err.message : "No se pudo leer el archivo.");
+      setError(errorText(err, "No se pudo leer el archivo."));
       setPreview(null);
     } finally {
       setBusy(false);
+      // Permite volver a elegir el mismo archivo después de corregirlo.
+      if (inputRef.current) inputRef.current.value = "";
     }
   }
 
@@ -41,10 +55,9 @@ export default function ImportPage() {
       setResult(res);
       setPreview(null);
       setFileName("");
-      if (inputRef.current) inputRef.current.value = "";
-      toast(`Importación completada: ${res.created_count} creada(s).`, "success");
+      toast("Importación completada.", "success");
     } catch (err) {
-      setError(err instanceof ApiRequestError ? err.message : "No se pudo importar.");
+      setError(errorText(err, "No se pudo importar."));
     } finally {
       setBusy(false);
     }
@@ -57,178 +70,196 @@ export default function ImportPage() {
   }
 
   const dupIndexes = new Set((preview?.possible_duplicates ?? []).map((d) => d.row_index));
+  const cents = preview?.valid_rows.some((r) => hasCents(r.amount_minor, r.currency));
 
   return (
-    <div className="card">
-      <div className="card-header">
-        <span className="card-icon">
-          <Icon name="import" size={17} />
-        </span>
-        <h2>Importar movimientos (CSV / Excel)</h2>
-      </div>
-      <p className="hint" style={{ marginBottom: 16 }}>
-        Sube un archivo con columnas de fecha, descripción y monto; se detectan por el nombre del
-        encabezado. Si hay montos negativos, se toman como gastos y los positivos como ingresos; si no,
-        todo entra como gasto. Puedes cambiar el tipo de cada fila antes de confirmar.
-      </p>
+    <div className="split">
+      <section className="split-entry">
+        <h2>Archivo</h2>
+        <label className={`file-drop ${fileName ? "filled" : ""}`} aria-busy={busy}>
+          <Icon name={fileName ? "file" : "import"} size={24} />
+          <span>
+            <strong>{fileName || "Elige o arrastra un archivo"}</strong>
+            <small>
+              {busy ? "Procesando…" : fileName ? "Elegir otro archivo" : "CSV o Excel (.xlsx)"}
+            </small>
+          </span>
+          <input ref={inputRef} type="file" accept=".csv,.xlsx" onChange={onFile} disabled={busy} />
+        </label>
+        <FormError>{error}</FormError>
 
-      {/* Dropzone */}
-      <label
-        className="dropzone"
-        style={{
-          display: "flex",
-          flexDirection: "column",
-          alignItems: "center",
-          gap: 8,
-          padding: "28px 20px",
-          border: "1.5px dashed var(--border)",
-          borderRadius: 14,
-          background: "var(--surface-2)",
-          cursor: busy ? "wait" : "pointer",
-          textAlign: "center",
-        }}
-      >
-        <span className="card-icon" style={{ width: 44, height: 44 }}>
-          <Icon name="import" size={22} />
-        </span>
-        <strong>{fileName || "Selecciona un archivo"}</strong>
-        <span className="hint">Formatos: .csv, .xlsx</span>
-        <input
-          ref={inputRef}
-          type="file"
-          accept=".csv,.xlsx"
-          onChange={onFile}
-          disabled={busy}
-          style={{ display: "none" }}
-        />
-      </label>
-
-      {error && (
-        <div className="error-msg">
-          <Icon name="alert" size={15} /> {error}
-        </div>
-      )}
-
-      {result && (
-        <div className="tile" style={{ marginTop: 16, borderLeft: "3px solid var(--income)" }}>
-          <div className="row-between">
-            <strong style={{ display: "inline-flex", alignItems: "center", gap: 8 }}>
-              <Icon name="check" size={17} /> Importación completada
-            </strong>
-          </div>
-          <div className="hint" style={{ marginTop: 6 }}>
-            Creadas: {result.created_count} · Omitidas: {result.skipped_count}
-          </div>
-          {result.skipped.length > 0 && (
-            <ul className="hint" style={{ marginTop: 8, paddingLeft: 18 }}>
-              {result.skipped.map((s, i) => (
-                <li key={i}>
-                  Fila {s.row_index}: {s.reason}
-                </li>
-              ))}
-            </ul>
+        <div role="status">
+          {preview && (
+            <>
+              <dl className="tally">
+                <div>
+                  <dt>Filas listas</dt>
+                  <dd>{preview.valid_rows.length}</dd>
+                </div>
+                <div>
+                  <dt>Posibles duplicados</dt>
+                  <dd>{preview.possible_duplicates.length}</dd>
+                </div>
+                <div>
+                  <dt>Con problemas</dt>
+                  <dd className={preview.invalid_rows.length ? "negative" : ""}>
+                    {preview.invalid_rows.length}
+                  </dd>
+                </div>
+              </dl>
+              {preview.invalid_rows.length > 0 && (
+                <ul className="issues">
+                  {preview.invalid_rows.map((r, i) => (
+                    <li key={i}>{rowIssue(r)}</li>
+                  ))}
+                </ul>
+              )}
+            </>
           )}
         </div>
-      )}
+        {preview && preview.valid_rows.length > 0 && (
+          <>
+            <label className="check">
+              <input
+                type="checkbox"
+                checked={skipDuplicates}
+                onChange={(e) => setSkipDuplicates(e.target.checked)}
+              />
+              Omitir los duplicados
+            </label>
+            <button className="btn primary" onClick={commit} disabled={busy}>
+              Confirmar importación
+            </button>
+          </>
+        )}
+      </section>
 
-      {preview && (
-        <div style={{ marginTop: 20 }}>
-          <div className="tile" style={{ marginBottom: 16 }}>
-            <strong>Columnas usadas</strong>
-            <div className="hint" style={{ marginTop: 6 }}>
-              Fecha <code>{preview.proposed_mapping.date ?? "—"}</code> · Descripción{" "}
-              <code>{preview.proposed_mapping.description ?? "—"}</code> · Monto{" "}
-              <code>{preview.proposed_mapping.amount ?? "—"}</code> · Tipo{" "}
-              <code>{preview.proposed_mapping.type ?? "—"}</code>
-            </div>
-            <div className="hint" style={{ marginTop: 4 }}>
-              Columnas detectadas: {preview.columns.join(", ")}
-            </div>
-          </div>
-
-          <div className="grid grid-3">
-            <div className="tile">
-              <div className="tile-label">Filas válidas</div>
-              <div className="tile-value" style={{ color: "var(--income)" }}>{preview.valid_rows.length}</div>
-            </div>
-            <div className="tile">
-              <div className="tile-label">Filas inválidas</div>
-              <div className="tile-value" style={{ color: "var(--expense)" }}>{preview.invalid_rows.length}</div>
-            </div>
-            <div className="tile">
-              <div className="tile-label">Posibles duplicados</div>
-              <div className="tile-value" style={{ color: "var(--warn)" }}>{preview.possible_duplicates.length}</div>
-            </div>
-          </div>
-
-          {preview.invalid_rows.length > 0 && (
-            <div className="tile" style={{ marginTop: 16, borderLeft: "3px solid var(--expense)" }}>
-              <strong>Filas omitidas</strong>
-              <ul className="hint" style={{ marginTop: 8, paddingLeft: 18 }}>
-                {preview.invalid_rows.map((r, i) => (
-                  <li key={i}>
-                    Fila {r.row_index}: {r.reason}
-                  </li>
+      <section className="split-main panel">
+        {preview ? (
+          <>
+            <div className="panel-head">
+              <h2>Revisa antes de guardar</h2>
+              <p className="mapping">
+                Columnas usadas:{" "}
+                {MAPPING.map(([label, key]) => (
+                  <span key={key}>
+                    {label} <code>{preview.proposed_mapping[key] ?? "no viene"}</code>
+                  </span>
                 ))}
-              </ul>
+              </p>
             </div>
-          )}
-
-          <div className="table-wrap" style={{ marginTop: 16 }}>
-            <table>
-              <thead>
-                <tr>
-                  <th>#</th>
-                  <th>Fecha</th>
-                  <th>Descripción</th>
-                  <th>Tipo</th>
-                  <th className="num">Monto</th>
-                  <th>Estado</th>
-                </tr>
-              </thead>
-              <tbody>
-                {preview.valid_rows.map((r, i) => (
-                  <tr key={i}>
-                    <td className="faint">{r.row_index}</td>
-                    <td>{r.date}</td>
-                    <td>{r.description || <span className="faint">—</span>}</td>
-                    <td>
-                      <select
-                        aria-label={`Tipo de la fila ${r.row_index}`}
-                        value={r.type}
-                        onChange={(e) => setRowType(i, e.target.value as TxType)}
-                      >
-                        <option value="expense">Gasto</option>
-                        <option value="income">Ingreso</option>
-                      </select>
-                    </td>
-                    <td className="num">{formatMoney(r.amount_minor, r.currency)}</td>
-                    <td>
-                      {r.row_index != null && dupIndexes.has(r.row_index) ? (
-                        <span className="badge near">Duplicado</span>
-                      ) : (
-                        <span className="badge ok">Nueva</span>
-                      )}
-                    </td>
+            {preview.valid_rows.length === 0 ? (
+              <p className="hint">
+                Ninguna fila se puede importar. Columnas del archivo: {preview.columns.join(", ")}.
+              </p>
+            ) : (
+              <table className="ledger import-table">
+                <thead>
+                  <tr>
+                    <th className="num">Fila</th>
+                    <th>Fecha</th>
+                    <th>Descripción</th>
+                    <th>Tipo</th>
+                    <th className="num">Monto</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
+                </thead>
+                <tbody>
+                  {preview.valid_rows.map((r, i) => (
+                    <tr key={i}>
+                      <td className="num row-n">{r.row_index != null && r.row_index + 1}</td>
+                      <td className="date">{formatDate(r.date)}</td>
+                      <td className="desc">
+                        {r.description || <span className="muted">Sin descripción</span>}
+                        {r.row_index != null && dupIndexes.has(r.row_index) && (
+                          <span className="badge near">Posible duplicado</span>
+                        )}
+                      </td>
+                      <td className="cat">
+                        <select
+                          className="quiet"
+                          aria-label={`Tipo de la fila ${(r.row_index ?? i) + 1}`}
+                          value={r.type}
+                          onChange={(e) => setRowType(i, e.target.value as TxType)}
+                        >
+                          <option value="expense">Gasto</option>
+                          <option value="income">Ingreso</option>
+                        </select>
+                      </td>
+                      <td className={`num amount ${r.type}`}>
+                        {r.type === "income" ? "+" : "\u2212"}{" "}
+                        <Money minor={r.amount_minor} currency={r.currency} cents={cents} />
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            )}
+          </>
+        ) : result ? (
+          <div className="import-result">
+            <Icon name="check" size={28} />
+            <h2>
+              {result.created_count === 1
+                ? "Se agregó 1 movimiento"
+                : `Se agregaron ${result.created_count} movimientos`}
+            </h2>
+            {result.skipped_count > 0 && (
+              <>
+                <p className="hint">Filas que no se importaron:</p>
+                <ul className="issues">
+                  {result.skipped.map((s, i) => (
+                    <li key={i}>{rowIssue(s)}</li>
+                  ))}
+                </ul>
+              </>
+            )}
           </div>
-
-          <label style={{ display: "flex", gap: 8, alignItems: "center", margin: "16px 0", fontSize: 14, color: "var(--text)" }}>
-            <input
-              type="checkbox"
-              checked={skipDuplicates}
-              onChange={(e) => setSkipDuplicates(e.target.checked)}
-            />
-            Omitir duplicados al importar
-          </label>
-          <button className="btn primary" onClick={commit} disabled={busy || preview.valid_rows.length === 0}>
-            <Icon name="check" size={16} /> Confirmar importación ({preview.valid_rows.length} filas)
-          </button>
-        </div>
-      )}
+        ) : (
+          <ImportGuide />
+        )}
+      </section>
     </div>
+  );
+}
+
+function ImportGuide() {
+  return (
+    <>
+      <div className="panel-head">
+        <h2>Cómo debe venir el archivo</h2>
+        <p>Una fila por movimiento y los títulos en la primera fila. Por ejemplo:</p>
+      </div>
+      <table className="ledger sample">
+        <thead>
+          <tr>
+            <th>fecha</th>
+            <th>descripción</th>
+            <th className="num">monto</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>01/12/2026</td>
+            <td>Pago de nómina</td>
+            <td className="num">3.500.000</td>
+          </tr>
+          <tr>
+            <td>03/12/2026</td>
+            <td>Mercado de la semana</td>
+            <td className="num">-186.400</td>
+          </tr>
+          <tr>
+            <td>04/12/2026</td>
+            <td>Pasajes de bus</td>
+            <td className="num">-24.000</td>
+          </tr>
+        </tbody>
+      </table>
+      <ul className="notes">
+        <li>Si hay montos negativos, esos son gastos y los positivos, ingresos.</li>
+        <li>Si todos son positivos, entran como gastos, salvo que haya una columna de tipo.</li>
+        <li>Nada se guarda hasta que confirmes. Antes puedes cambiar el tipo de cada fila.</li>
+      </ul>
+    </>
   );
 }
