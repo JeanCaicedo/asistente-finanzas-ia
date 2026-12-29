@@ -62,7 +62,8 @@ def test_each_visitor_has_its_own_seeded_data(client):
 @pytest.mark.parametrize("bad", [None, "", "1", "../finanzas", "0" * 32, "g" * 36])
 def test_without_a_valid_visitor_there_is_no_data(client, bad):
     headers = {} if bad is None else {"X-Demo-Visitor": bad}
-    assert client.get("/health").status_code == 200
+    for path in ("/health", "/status"):
+        assert client.get(path, headers=headers).status_code == 200
     for path in ("/transactions", "/categories", "/goals", "/reports/monthly"):
         assert client.get(path, headers=headers).status_code == 400
     assert _add(client, headers).status_code == 400

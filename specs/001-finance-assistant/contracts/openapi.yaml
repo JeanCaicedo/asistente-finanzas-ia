@@ -287,7 +287,7 @@ paths:
       summary: "Recargar datos de ejemplo" — regenera ~3 meses de datos ficticios
       responses:
         "200": { description: Datos de ejemplo recargados }
-  /health:
+  /status: # /health responde lo mismo
     get:
       summary: Estado del backend y disponibilidad de IA (sin exponer la clave)
       responses:

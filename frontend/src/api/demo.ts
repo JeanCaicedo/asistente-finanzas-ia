@@ -22,11 +22,11 @@ export function onWakingChange(listener: () => void) {
   return () => void listeners.delete(listener);
 }
 
-async function waitForServer(healthUrl: string) {
+async function waitForServer(statusUrl: string) {
   const notice = setTimeout(() => setWaking(true), NOTICE_MS);
   for (;;) {
     try {
-      if ((await fetch(healthUrl, { signal: AbortSignal.timeout(20_000) })).ok) break;
+      if ((await fetch(statusUrl, { signal: AbortSignal.timeout(20_000) })).ok) break;
     } catch {
       /* sigue arrancando */
     }
@@ -37,9 +37,9 @@ async function waitForServer(healthUrl: string) {
   setWaking(false);
 }
 
-function serverReady(healthUrl: string): Promise<void> {
+function serverReady(statusUrl: string): Promise<void> {
   if (Date.now() - lastSeen < REUSE_MS) return Promise.resolve();
-  pending ??= waitForServer(healthUrl).finally(() => (pending = null));
+  pending ??= waitForServer(statusUrl).finally(() => (pending = null));
   return pending;
 }
 
@@ -62,13 +62,13 @@ export async function demoFetch(base: string, path: string, init: RequestInit): 
       ...init,
       headers: { ...(init.headers as Record<string, string>), "X-Demo-Visitor": visitorId() },
     });
-  await serverReady(`${base}/health`);
+  await serverReady(`${base}/status`);
   try {
     return await send();
   } catch (err) {
     lastSeen = -Infinity; // la próxima petición vuelve a esperar al servidor
     if (init.method) throw err; // un cambio pudo alcanzar a guardarse: no se repite
-    await serverReady(`${base}/health`);
+    await serverReady(`${base}/status`);
     return send();
   }
 }

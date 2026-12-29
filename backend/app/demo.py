@@ -173,7 +173,7 @@ class Limits:
         self.app = app
 
     async def __call__(self, scope, receive, send):
-        if scope["type"] != "http" or scope["path"] == "/health":
+        if scope["type"] != "http" or scope["path"] in ("/health", "/status"):
             return await self.app(scope, receive, send)
 
         if scope["method"] in ("GET", "HEAD"):

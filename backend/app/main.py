@@ -1,4 +1,4 @@
-"""App FastAPI: CORS, routers, manejo de errores uniforme, auto-seed y /health."""
+"""App FastAPI: CORS, routers, manejo de errores uniforme, auto-seed y /status."""
 from __future__ import annotations
 
 from contextlib import asynccontextmanager
@@ -108,6 +108,8 @@ app.include_router(chat.router)
 app.include_router(admin.router)
 
 
+# La página usa /status: Brave bloquea cualquier onrender.com/health.
+@app.get("/status")
 @app.get("/health")
 def health():
     # Nunca expone la clave; solo si hay IA disponible.

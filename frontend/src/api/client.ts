@@ -60,7 +60,7 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
 }
 
 export const api = {
-  health: () => request<{ status: string; ai_available: boolean }>("/health"),
+  health: () => request<{ status: string; ai_available: boolean }>("/status"),
 
   // Transacciones
   listTransactions: (params: { year_month?: string; category_id?: number; type?: string } = {}) => {

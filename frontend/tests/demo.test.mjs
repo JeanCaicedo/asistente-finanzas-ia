@@ -22,7 +22,7 @@ test("la demo espera al servidor, no repite los cambios y sí las consultas", as
   t.mock.timers.tick(3000);
   await flush();
   assert.equal(isWaking(), true);
-  assert.deepEqual(calls, ["GET /health", "GET /health"]);
+  assert.deepEqual(calls, ["GET /status", "GET /status"]);
 
   up = true;
   t.mock.timers.tick(3000);
