@@ -11,6 +11,7 @@ from datetime import date
 
 from .. import config
 from ..clock import today_iso
+from ..repositories import budgets as bud_repo
 from ..repositories import categories as cat_repo
 from ..repositories import goals as goals_repo
 from ..repositories import transactions as tx_repo
@@ -46,6 +47,8 @@ def _cat_id(conn: sqlite3.Connection, name: str) -> int | None:
 
 def generate(conn: sqlite3.Connection) -> None:
     """Siembra ~3 meses de transacciones + presupuestos + una meta con aportes."""
+    if config.DEMO_MODE:
+        return _generate_demo(conn)
     cat_repo.seed_system_categories(conn)
     rng = random.Random(_SEED)
     anchor = date.fromisoformat(today_iso())
@@ -94,8 +97,6 @@ def generate(conn: sqlite3.Connection) -> None:
                 )
 
     # Presupuestos del mes actual para un par de categorías.
-    from ..repositories import budgets as bud_repo
-
     ym = anchor.strftime("%Y-%m")
     for name, limit in (("Comida", 40000000), ("Transporte", 25000000)):
         cid = _cat_id(conn, name)
@@ -133,3 +134,109 @@ def generate(conn: sqlite3.Connection) -> None:
         date=_first_of_month(anchor, 0).isoformat(),
         note="Aporte mensual",
     )
+
+
+# --- Demo pública: seis meses, para que los gráficos salgan llenos ---
+
+# Gasto variable de cada mes frente a lo normal, del más viejo al actual.
+_DEMO_FACTORS = [0.9, 1.05, 1.5, 0.95, 1.2, 1.0]
+_DEMO_SHOPPING = [
+    "Juego de sábanas",
+    "Audífonos",
+    "Zapatos para el trabajo",
+    "Regalo de cumpleaños",
+    "Silla para el escritorio",
+    "Camisa y pantalón",
+]
+
+# (día, categoría, descripción, pesos, ¿cambia cada mes?)
+_DEMO_MONTH = [
+    (1, "Salario", "Pago de nómina", 3400000, False),
+    (1, "Vivienda", "Arriendo del apartamento", 1150000, False),
+    (1, "Transporte", "Recarga de la tarjeta de bus", 50000, True),
+    (1, "Comida", "Mercado de la semana", 168400, True),
+    (3, "Comida", "Almuerzo con compañeros", 32500, True),
+    (4, "Servicios", "Internet del hogar", 89900, False),
+    (6, "Salud", "Medicamentos en la farmacia", 62300, True),
+    (7, "Servicios", "Recibo de luz", 142300, True),
+    (8, None, "Transferencia sin concepto", 45000, True),
+    (9, "Comida", "Mercado de la semana", 154800, True),
+    (10, "Servicios", "Recibo de agua", 58200, True),
+    (11, "Ocio", "Cine y crispetas", 46000, True),
+    (12, "Transporte", "Taxi de regreso a casa", 18700, True),
+    (13, "Mascotas", "Concentrado para la gata", 96300, True),
+    (15, "Otros ingresos", "Clases particulares de inglés", 320000, True),
+    (16, "Comida", "Mercado de la semana", 175900, True),
+    (17, "Servicios", "Plan del celular", 45000, False),
+    (19, "Compras", None, 189900, True),
+    (20, "Transporte", "Recarga de la tarjeta de bus", 50000, True),
+    (22, "Ocio", "Salida con amigos", 85000, True),
+    (24, "Comida", "Pizza en casa", 48600, True),
+    (25, "Salud", "Cita de odontología", 120000, True),
+]
+
+
+def _generate_demo(conn: sqlite3.Connection) -> None:
+    """Siembra la demo pública: datos inventados, con fechas relativas a hoy."""
+    cat_repo.seed_system_categories(conn)
+    cat_repo.create(conn, "Mascotas", "expense", None)
+    ids = {c["name"]: c["id"] for c in cat_repo.list_all(conn)}
+    today = date.fromisoformat(today_iso())
+    rng = random.Random(_SEED)
+
+    for index, factor in enumerate(_DEMO_FACTORS):
+        month = _first_of_month(today, len(_DEMO_FACTORS) - 1 - index)
+        for day, category, description, pesos, varies in _DEMO_MONTH:
+            when = month.replace(day=day)
+            if when > today:
+                continue
+            income = category in ("Salario", "Otros ingresos")
+            if varies:
+                # Los ingresos no siguen el factor del gasto. Se redondea a cientos de pesos.
+                pesos *= rng.uniform(0.9, 1.1) * (1 if income else factor)
+                pesos = round(pesos / 100) * 100
+            tx_repo.create(
+                conn,
+                type="income" if income else "expense",
+                amount_minor=pesos * 100,
+                currency=_CUR,
+                date=when.isoformat(),
+                description=description or _DEMO_SHOPPING[index],
+                category_id=ids[category] if category else None,
+                category_status="user_confirmed" if category else "uncategorized",
+                ai_confidence=None,
+            )
+
+    for name, pesos in (
+        ("Comida", 700000),
+        ("Servicios", 400000),
+        ("Transporte", 200000),
+        ("Ocio", 120000),
+    ):
+        bud_repo.create(
+            conn,
+            category_id=ids[name],
+            year_month=today.isoformat()[:7],
+            limit_minor=pesos * 100,
+            currency=_CUR,
+        )
+
+    for name, target, contributions, months_left in (
+        ("Fondo de emergencia", 4000000, [350000, 350000, 200000, 350000, 400000], 8),
+        ("Viaje a la costa", 1800000, [300000, 250000], 5),
+    ):
+        goal = goals_repo.create(
+            conn,
+            name=name,
+            target_minor=target * 100,
+            currency=_CUR,
+            target_date=_first_of_month(today, -months_left).isoformat(),
+        )
+        for months_back, pesos in enumerate(contributions):
+            goals_repo.add_contribution(
+                conn,
+                goal_id=goal["id"],
+                amount_minor=pesos * 100,
+                date=_first_of_month(today, months_back).isoformat(),
+                note="Aporte mensual",
+            )

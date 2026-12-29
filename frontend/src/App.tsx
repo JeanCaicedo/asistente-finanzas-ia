@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
-import { api } from "./api/client";
+import { api, DEMO } from "./api/client";
+import { DemoNotice } from "./components/DemoNotice";
 import { Icon, Logo, type IconName } from "./components/Icon";
 import { ThemeToggle } from "./components/ui";
 import { currentYearMonth, formatMonth } from "./lib/format";
@@ -97,6 +98,7 @@ export default function App() {
           <h1>{active.title}</h1>
           <ThemeToggle />
         </header>
+        {DEMO && <DemoNotice />}
         {tab === "dashboard" && <Dashboard />}
         {tab === "transactions" && <Transactions />}
         {tab === "budgets" && <Budgets />}

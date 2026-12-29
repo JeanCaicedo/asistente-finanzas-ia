@@ -5,6 +5,7 @@ import sqlite3
 
 from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
 
+from .. import config, demo
 from ..db import get_db
 from ..errors import error_body
 from ..repositories import transactions as tx_repo
@@ -16,11 +17,13 @@ router = APIRouter(tags=["imports"])
 
 
 @router.post("/import/preview", response_model=ImportPreview)
-async def import_preview(
+def import_preview(
     file: UploadFile = File(...), conn: sqlite3.Connection = Depends(get_db)
 ):
-    content = await file.read()
+    content = file.file.read()
     try:
+        if config.DEMO_MODE:
+            demo.check_import(file.filename or "", content)
         return importer.preview(conn, file.filename or "", content)
     except importer.ImportFormatError as exc:
         raise HTTPException(
@@ -65,6 +68,11 @@ def _insert(conn: sqlite3.Connection, row: ImportRow, suggestion: dict) -> None:
 
 @router.post("/import/commit", response_model=ImportResult)
 def import_commit(body: ImportCommit, conn: sqlite3.Connection = Depends(get_db)):
+    if config.DEMO_MODE and len(body.rows) > demo.MAX_ROWS:
+        raise HTTPException(
+            413, error_body("too_large", "Eso es demasiado grande para la demo.")
+        )
+
     # Primero se categoriza (IA/fallback), como en la creación manual. Va fuera de la
     # transacción porque la IA puede tardar y dejaría la base bloqueada.
     suggestions: dict[str | None, dict] = {}

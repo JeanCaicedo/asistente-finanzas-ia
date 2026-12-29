@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { api } from "../api/client";
+import { api, DEMO } from "../api/client";
 import { CategoryNote } from "../components/Badges";
 import { Icon } from "../components/Icon";
 import {
@@ -144,7 +144,7 @@ export default function Transactions() {
   async function doReseed() {
     const ok = await confirm({
       title: "Recargar datos de ejemplo",
-      message: "Tus datos actuales se reemplazarán por unos tres meses de datos de ejemplo.",
+      message: `Tus datos actuales se reemplazarán por unos ${DEMO ? "seis" : "tres"} meses de datos de ejemplo.`,
       confirmLabel: "Reemplazar",
       danger: true,
     });

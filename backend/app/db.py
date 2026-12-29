@@ -82,12 +82,11 @@ def _ensure_parent(path: Path) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
 
 
-def get_connection() -> sqlite3.Connection:
+def get_connection(path: Path | None = None) -> sqlite3.Connection:
     """Devuelve una conexión con FKs activas y filas accesibles por nombre."""
-    _ensure_parent(config.DB_PATH)
-    conn = sqlite3.connect(
-        str(config.DB_PATH), check_same_thread=False, isolation_level=None
-    )
+    path = path or config.DB_PATH
+    _ensure_parent(path)
+    conn = sqlite3.connect(str(path), check_same_thread=False, isolation_level=None)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA foreign_keys = ON")
     return conn

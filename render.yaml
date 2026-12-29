@@ -1,0 +1,34 @@
+# Demo pública en Render, plan gratuito: https://finanzas-jc.onrender.com
+services:
+  - type: web
+    name: finanzas-jc-api
+    runtime: docker
+    plan: free
+    region: oregon
+    rootDir: backend
+    healthCheckPath: /health
+    autoDeployTrigger: commit
+    envVars:
+      - key: DEMO_MODE
+        value: "true"
+      - key: CORS_ORIGINS
+        value: https://finanzas-jc.onrender.com
+
+  - type: web
+    name: finanzas-jc
+    runtime: static
+    rootDir: frontend
+    buildCommand: npm ci && npm run build
+    staticPublishPath: dist
+    autoDeployTrigger: commit
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
+      - key: VITE_API_BASE_URL
+        value: https://finanzas-jc-api.onrender.com
+      - key: VITE_DEMO_MODE
+        value: "true"
+    routes:
+      - type: rewrite
+        source: /*
+        destination: /index.html

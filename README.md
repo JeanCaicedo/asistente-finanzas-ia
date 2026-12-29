@@ -25,6 +25,24 @@ Especificación completa en [`specs/001-finance-assistant/`](specs/001-finance-a
 
 Las capturas usan datos inventados.
 
+## Demo en línea
+
+**https://finanzas-jc.onrender.com** (sin registro). Está en el plan gratuito de Render, que apaga
+la API cuando nadie la usa: la primera carga puede tardar cerca de un minuto. La página lo avisa y
+sigue sola.
+
+Qué cambia frente a la app normal:
+
+- Cada pestaña recibe su propia base SQLite temporal, con seis meses de datos inventados. Nadie ve
+  lo que hace otra visita. Se borra a las cuatro horas o antes, si la API se apaga.
+- La IA está apagada: las categorías salen de palabras clave y el chat muestra el cálculo exacto.
+- Hay límites de uso por IP y de tamaño. Los archivos importados llegan hasta 500 filas y 100 KB, y
+  hay uno de ejemplo para no usar datos propios.
+
+Se activa con `DEMO_MODE=true` en el backend ([`demo.py`](backend/app/demo.py)) y
+`VITE_DEMO_MODE=true` en el frontend; sin esas variables la app funciona como se describe abajo. El
+despliegue está en [`render.yaml`](render.yaml).
+
 ## Características
 
 - Registro, listado, edición y borrado de transacciones con datos de ejemplo precargados.
@@ -102,8 +120,10 @@ Abre el frontend (Vite suele servir en http://localhost:5173).
 | `DEFAULT_CURRENCY` | Moneda única de la demo (ISO 4217) | `COP` |
 | `TIMEZONE` | Zona horaria que define "hoy" y el mes actual | `America/Bogota` |
 | `DB_PATH` | Ruta del archivo SQLite | `backend/data/finanzas.db` |
+| `CORS_ORIGINS` | Orígenes que pueden llamar a la API, separados por comas | `localhost:5173` |
+| `DEMO_MODE` | `true` solo para la demo en línea | apagado |
 
-`frontend/.env`: `VITE_API_BASE_URL` (URL del backend).
+`frontend/.env`: `VITE_API_BASE_URL` (URL del backend) y `VITE_DEMO_MODE` (solo para la demo en línea).
 
 ## Pruebas
 
@@ -113,9 +133,9 @@ cd frontend && npm test
 ```
 
 El backend cubre utilidades de dinero, cálculos financieros (totales, presupuestos, metas), reportes,
-fallback de categorización, importación, chat, API y privacidad de logs. La IA se prueba solo con
+fallback de categorización, importación, chat, API, modo demo y privacidad de logs. La IA se prueba solo con
 respuestas simuladas: los tests nunca llaman a Gemini. En el frontend se prueba el formato de
-dinero, fechas y ejes.
+dinero, fechas y ejes, y la espera al servidor de la demo.
 
 ## Sembrar / reiniciar datos
 
@@ -131,12 +151,13 @@ Desde la UI: **"Recargar datos de ejemplo"** y **"Empezar de cero"** (en Movimie
 ```
 backend/app/
   money.py, text.py, clock.py, config.py, db.py, schemas.py, errors.py, logging_util.py
+  demo.py         # solo demo en línea: base por visita y límites
   repositories/   # acceso a datos (SQL explícito, sin ORM)
   services/       # finance.py (CÁLCULOS puros y testeados), reports, categorize, chat, question_parser, importer, seed
   llm/gemini.py   # adaptador de IA (degrada sin lanzar)
   routers/        # endpoints FastAPI
 frontend/src/
-  api/client.ts, lib/format.ts (solo presentación), types.ts, index.css (tokens y estilos)
+  api/client.ts, api/demo.ts (solo demo en línea), lib/format.ts (solo presentación), types.ts, index.css (tokens y estilos)
   components/     # iconos, avisos, diálogos, campos y piezas de los gráficos
   pages/          # Dashboard, Transactions, Budgets, ImportPage, Chat
 ```

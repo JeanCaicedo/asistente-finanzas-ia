@@ -9,8 +9,8 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
-from . import config, logging_util
-from .db import get_connection, init_schema, is_empty, is_seeded, mark_seeded
+from . import config, demo, logging_util
+from .db import get_connection, get_db, init_schema, is_empty, is_seeded, mark_seeded
 from .errors import error_body
 from .repositories import categories as cat_repo
 from .routers import (
@@ -28,6 +28,12 @@ from .services import seed as seed_service
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    if config.DEMO_MODE:
+        # Cada visita tiene su propia base: la compartida ni siquiera se crea.
+        with demo.storage():
+            yield
+        return
+
     # Crea el esquema y siembra solo la primera vez (FR-027): tras "Empezar de cero"
     # la BD también está vacía, pero ahí el usuario no quiere los datos de ejemplo.
     init_schema()
@@ -45,6 +51,11 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(title="Asistente de Finanzas IA — API (Demo)", version="1.0.0", lifespan=lifespan)
+
+if config.DEMO_MODE:
+    app.dependency_overrides[get_db] = demo.get_db
+    # Antes que CORS, que así queda por fuera y también cubre los rechazos por límite.
+    app.add_middleware(demo.Limits)
 
 app.add_middleware(
     CORSMiddleware,

@@ -19,8 +19,12 @@ def _get(name: str, default: str = "") -> str:
     return value if value is not None else default
 
 
+# --- Demo pública (ver demo.py): apagada salvo que el entorno la pida ---
+DEMO_MODE: bool = _get("DEMO_MODE").strip().lower() in {"1", "true"}
+
 # --- IA (Gemini) ---
-GEMINI_API_KEY: str = _get("GEMINI_API_KEY").strip()
+# En la demo pública la IA queda apagada aunque haya clave: las visitas gastarían la cuota.
+GEMINI_API_KEY: str = "" if DEMO_MODE else _get("GEMINI_API_KEY").strip()
 GEMINI_MODEL: str = _get("GEMINI_MODEL", "gemini-2.5-flash").strip() or "gemini-2.5-flash"
 
 # Umbral de confianza para aceptar la sugerencia de la IA (D4).

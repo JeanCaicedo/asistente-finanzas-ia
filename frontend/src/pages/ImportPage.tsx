@@ -1,8 +1,8 @@
 import { useRef, useState } from "react";
-import { api } from "../api/client";
+import { api, DEMO } from "../api/client";
 import { Icon } from "../components/Icon";
 import { errorText, FormError, Money, useToast } from "../components/ui";
-import { formatDate, hasCents } from "../lib/format";
+import { currentYearMonth, formatDate, hasCents } from "../lib/format";
 import type { ImportPreview, ImportResult, TxType } from "../types";
 
 const MAPPING = [
@@ -17,6 +17,20 @@ function rowIssue({ row_index, reason }: { row_index: number; reason: string }):
   return row_index < 0 ? reason : `Fila ${row_index + 1}: ${reason}`;
 }
 
+// Para probar la importación en la demo sin usar un archivo propio.
+function sampleFile(): File {
+  const ym = currentYearMonth();
+  const lines = [
+    "fecha;descripción;monto",
+    `${ym}-01;Venta de una bicicleta usada;420.000`,
+    `${ym}-01;Mercado de la semana;-186.400`,
+    `${ym}-01;Pasajes de bus;-24.000`,
+    `${ym}-01;Libros para el curso;-78.900`,
+    `${ym}-32;Fila con una fecha que no existe;-10.000`,
+  ];
+  return new File([lines.join("\n")], "ejemplo.csv", { type: "text/csv" });
+}
+
 export default function ImportPage() {
   const [preview, setPreview] = useState<ImportPreview | null>(null);
   const [result, setResult] = useState<ImportResult | null>(null);
@@ -27,8 +41,7 @@ export default function ImportPage() {
   const inputRef = useRef<HTMLInputElement>(null);
   const toast = useToast();
 
-  async function onFile(e: React.ChangeEvent<HTMLInputElement>) {
-    const file = e.target.files?.[0];
+  async function readFile(file: File | undefined) {
     if (!file) return;
     setError("");
     setResult(null);
@@ -84,8 +97,16 @@ export default function ImportPage() {
               {busy ? "Procesando…" : fileName ? "Elegir otro archivo" : "CSV o Excel (.xlsx)"}
             </small>
           </span>
-          <input ref={inputRef} type="file" accept=".csv,.xlsx" onChange={onFile} disabled={busy} />
+          <input ref={inputRef} type="file" accept=".csv,.xlsx" onChange={(e) => readFile(e.target.files?.[0])} disabled={busy} />
         </label>
+        {DEMO && (
+          <p className="hint">
+            En la demo, hasta 500 filas y 100 KB.{" "}
+            <button className="link-btn" onClick={() => readFile(sampleFile())} disabled={busy}>
+              Probar con un archivo de ejemplo
+            </button>
+          </p>
+        )}
         <FormError>{error}</FormError>
 
         <div role="status">

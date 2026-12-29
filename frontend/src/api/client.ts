@@ -14,8 +14,10 @@ import type {
   Transaction,
   TransactionCreate,
 } from "../types";
+import { demoFetch } from "./demo";
 
 const BASE = (import.meta.env.VITE_API_BASE_URL as string) || "http://localhost:8000";
+export const DEMO = import.meta.env.VITE_DEMO_MODE === "true";
 
 export class ApiRequestError extends Error {
   code: string;
@@ -30,12 +32,13 @@ export class ApiRequestError extends Error {
 async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
   let res: Response;
   try {
-    res = await fetch(`${BASE}${path}`, {
+    const init: RequestInit = {
       headers: options.body && !(options.body instanceof FormData)
         ? { "Content-Type": "application/json" }
         : undefined,
       ...options,
-    });
+    };
+    res = await (DEMO ? demoFetch(BASE, path, init) : fetch(`${BASE}${path}`, init));
   } catch {
     throw new ApiRequestError("network", "No se pudo conectar con el servidor.");
   }
